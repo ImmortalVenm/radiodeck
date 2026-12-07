@@ -61,7 +61,7 @@ if (-not $SkipTools) {
     Say "Downloading decoder programs into $BinDir"
     New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
     Get-ReleaseZip "rtlsdrblog/rtl-sdr-blog"   @('x64', 'win', 'Release') "rtl-sdr"
-    Get-ReleaseZip "merbanan/rtl_433"          @('win.*x64', 'w64', 'win') "rtl_433"
+    Get-ReleaseZip "merbanan/rtl_433"          @('^rtl_433-win-x64', 'win-x64', 'w64') "rtl_433"
     Get-ReleaseZip "jvde-github/AIS-catcher"   @('x64', 'win') "ais-catcher"
     Get-ReleaseZip "bemasher/rtlamr"           @('windows.*amd64', 'windows') "rtlamr"
     Get-ReleaseZip "EliasOenal/multimon-ng"    @('win64', 'x64', 'win') "multimon-ng"

@@ -6,7 +6,7 @@ import queue
 
 from flask import Flask, Response, jsonify, render_template, request, stream_with_context
 
-from . import APP_NAME, __version__, config, devices, spaceweather, tools
+from . import APP_NAME, __version__, config, devices, sensorstore, spaceweather, tools
 from .events import bus
 from .modes import MODES
 
@@ -154,10 +154,40 @@ def settings():
                 data["port"] = int(data["port"])
             if "log_to_disk" in data:
                 data["log_to_disk"] = bool(data["log_to_disk"])
+            if "units" in data and data["units"] not in ("imperial", "metric"):
+                return _err("Units must be imperial or metric")
         except (TypeError, ValueError):
             return _err("Invalid number in settings")
         return jsonify({"ok": True, "settings": config.update(data)})
     return jsonify(config.get())
+
+
+@app.get("/api/sensors")
+def sensors_summary():
+    return jsonify({"sensors": sensorstore.get(app.config["DEMO"]).summary(), "units": config.get("units")})
+
+
+@app.get("/api/sensors/history")
+def sensors_history():
+    key = request.args.get("key", "")
+    try:
+        hours = max(1, min(24 * 30, int(request.args.get("hours", 24))))
+    except ValueError:
+        return _err("hours must be a number")
+    return jsonify(sensorstore.get(app.config["DEMO"]).history(key, hours))
+
+
+@app.post("/api/sensors/meta")
+def sensors_meta():
+    data = request.get_json(silent=True) or {}
+    key = data.get("key", "")
+    store = sensorstore.get(app.config["DEMO"])
+    if data.get("forget"):
+        store.forget(key)
+        return jsonify({"ok": True})
+    if not store.set_meta(key, name=data.get("name"), starred=data.get("starred")):
+        return _err("Unknown sensor", 404)
+    return jsonify({"ok": True})
 
 
 @app.get("/api/spaceweather")

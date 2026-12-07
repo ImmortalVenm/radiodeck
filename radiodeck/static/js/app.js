@@ -2,7 +2,7 @@
    All decoded radio text is inserted with textContent (never innerHTML). */
 "use strict";
 
-const S = { info: null, modes: {}, devices: [], views: {}, maps: {}, rows: {}, markers: {}, current: null };
+const S = { info: null, modes: {}, devices: [], views: {}, maps: {}, rows: {}, markers: {}, current: null, sel: {} };
 const MAX_ROWS = 500;
 
 // ---------- helpers ----------
@@ -40,6 +40,7 @@ function show(id) {
   document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("active", a.dataset.view === id));
   if (S.maps[id]) setTimeout(() => S.maps[id].invalidateSize(), 50);
   if (id === "dashboard") renderDashboard();
+  if (id === "sensors") loadSensors();
   if (id === "space") loadSpace();
   if (id === "tools") loadTools();
   location.hash = id;
@@ -53,7 +54,7 @@ function addView(id, node) {
 // ---------- mode views ----------
 function deviceSelect(def) {
   const sel = el("select", { name: "device" });
-  const list = S.devices.length ? S.devices : [{ index: 0, name: "Device 0 (none detected)" }];
+  const list = S.devices.length ? S.devices : [{ index: 0, name: "(no SDR plugged into this PC)" }];
   for (const d of list) sel.append(el("option", { value: d.index, text: `#${d.index} ${d.name}${d.serial ? " SN " + d.serial : ""}` }));
   sel.value = def;
   return sel;
@@ -71,11 +72,22 @@ function buildField(f) {
   }
   if (f.name === "gain") input.value = S.info.settings.default_gain;
   if (f.name === "ppm") input.value = S.info.settings.default_ppm;
-  return el("label", {}, f.label, input);
+  const lab = el("label", {}, f.label, input);
+  if (f.show_if) lab._showIf = f.show_if;
+  return lab;
+}
+// Show/hide fields that only apply to some choices (e.g. SDR device only for local Aircraft)
+function applyShowIf(form) {
+  const vals = formValues(form);
+  form.querySelectorAll("label").forEach(l => {
+    if (!l._showIf) return;
+    const ok = Object.entries(l._showIf).every(([k, v]) => vals[k] === v);
+    l.classList.toggle("hidden", !ok);
+  });
 }
 function formValues(form) {
   const out = {};
-  form.querySelectorAll("input,select").forEach(i => out[i.name] = i.value);
+  form.querySelectorAll("input,select").forEach(i => { if (i.name) out[i.name] = i.value; });
   return out;
 }
 
@@ -87,6 +99,8 @@ function buildModeView(m) {
 
   const form = el("div", { class: "form" });
   m.fields.forEach(f => form.append(buildField(f)));
+  form.addEventListener("change", () => applyShowIf(form));
+  applyShowIf(form);
   const startBtn = el("button", { class: "primary", text: m.name === "listen" ? "▶ Listen" : "▶ Start" });
   const stopBtn = el("button", { class: "danger", text: "■ Stop", disabled: "" });
   form.append(startBtn, stopBtn);
@@ -109,14 +123,21 @@ function buildModeView(m) {
     card.append(tools);
   }
 
+  if (m.name === "sensors") buildSensorDashboard(v);
+  let tableHost = v;
   if (m.has_map) {
-    const mapDiv = el("div", { class: "map", id: `map-${m.name}` });
-    v.append(mapDiv);
+    // tall map on the left, list on the right (stacks on narrow screens)
+    const right = el("div", { class: "split-right" },
+      el("div", { class: "selinfo hidden", id: `sel-${m.name}` }));
+    v.append(el("div", { class: "split" }, el("div", { class: "map", id: `map-${m.name}` }), right));
+    tableHost = right;
   }
   if (m.columns.length) {
     const thead = el("tr", {}, el("th", { text: "Time" }), ...m.columns.map(c => el("th", { text: c[1] })));
     const tbody = el("tbody", { id: `tbody-${m.name}` });
-    v.append(el("div", { class: "tablewrap" }, el("table", {}, el("thead", {}, thead), tbody)));
+    const wrap = el("div", { class: "tablewrap" }, el("table", {}, el("thead", {}, thead), tbody));
+    if (m.name === "sensors") tableHost.append(el("details", {}, el("summary", { text: "All decodes (raw)" }), wrap));
+    else tableHost.append(wrap);
   }
   const log = el("div", { class: "log", id: `log-${m.name}` });
   v.append(el("details", {}, el("summary", { text: "Decoder log" }), log));
@@ -139,7 +160,9 @@ function updateStatus(name, st) {
   const dot = document.getElementById(`dot-${name}`);
   if (dot) dot.classList.toggle("on", st.running);
   const s = document.getElementById(`status-${name}`);
-  if (st.running) s.textContent = `Running${st.demo ? " (demo)" : ""} on SDR #${st.device ?? "-"} · ${st.count} decoded`;
+  const p = st.params || {};
+  const where = p.source === "remote" ? `from remote feed ${p.host}:${p.port} (no local SDR needed)` : `on SDR #${st.device ?? "-"}`;
+  if (st.running) s.textContent = `Running${st.demo ? " (demo)" : ""} ${where} · ${st.count} decoded`;
   else if (st.last_error) setStatusErr(name, st.last_error);
   else s.textContent = "Stopped";
 }
@@ -163,6 +186,10 @@ function addEvent(name, msg, live = true) {
     const old = rows.get(id);
     if (old) old.replaceWith(tr); else tbody.prepend(tr);
     rows.set(id, tr);
+    tr._data = msg.data;
+    tr.style.cursor = "pointer";
+    tr.onclick = () => selectItem(name, id, true);
+    if (S.sel[name] === id) { tr.classList.add("selected"); tr.classList.remove("new"); showSelInfo(name, msg.data); }
     updateMarker(name, id, msg.data);
   } else {
     tbody.prepend(tr);
@@ -182,6 +209,7 @@ setInterval(() => {
   const now = Date.now() / 1000;
   for (const [id, tr] of rows) if (now - tr._ts > 60) {
     tr.remove(); rows.delete(id);
+    if (S.sel.adsb === id) selectItem("adsb", null);
     const mk = S.markers.adsb && S.markers.adsb.get(id); if (mk) { mk.remove(); S.markers.adsb.delete(id); }
   }
 }, 5000);
@@ -216,16 +244,252 @@ function updateMarker(name, id, d) {
     html = '<div class="aprs-pin"></div>';
     label = d.callsign;
   }
-  const icon = L.divIcon({ className: "", html, iconSize: [18, 18], iconAnchor: [9, 9] });
+  const selected = S.sel[name] === id;
+  if (selected) html = html.replace('class="', 'class="sel ');
+  const icon = L.divIcon({ className: "", html, iconSize: selected ? [30, 30] : [18, 18], iconAnchor: selected ? [15, 15] : [9, 9] });
   let mk = markers.get(id);
   if (!mk) {
     mk = L.marker([d.lat, d.lon], { icon }).addTo(map);
+    mk.on("click", () => selectItem(name, id, false));
     markers.set(id, mk);
   } else {
     mk.setLatLng([d.lat, d.lon]); mk.setIcon(icon);
   }
+  mk._data = d;
+  mk.setZIndexOffset(selected ? 1000 : 0);
   mk.unbindTooltip(); mk.bindTooltip(el("span", { text: String(label) }));   // element, so radio text is never parsed as HTML
 }
+
+// ---------- selection (click a row or a map marker) ----------
+function selectItem(name, id, fromList) {
+  const prev = S.sel[name];
+  if (prev === id && fromList) id = null;           // click the same row again to clear
+  S.sel[name] = id;
+  const rows = S.rows[name] || new Map();
+  if (prev != null && rows.get(prev)) rows.get(prev).classList.remove("selected");
+  const markers = S.markers[name] || new Map();
+  for (const key of [prev, id]) {
+    const mk = markers.get(key);
+    if (mk && mk._data) updateMarker(name, key, mk._data);
+  }
+  const box = document.getElementById(`sel-${name}`);
+  if (id == null) { if (box) box.classList.add("hidden"); return; }
+  const tr = rows.get(id);
+  if (tr) {
+    tr.classList.remove("new"); tr.classList.add("selected");
+    if (!fromList) tr.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    showSelInfo(name, tr._data);
+  }
+  const mk = markers.get(id);
+  if (mk && fromList && S.maps[name]) S.maps[name].panTo(mk.getLatLng());
+}
+function showSelInfo(name, d) {
+  const box = document.getElementById(`sel-${name}`);
+  const m = S.modes[name];
+  if (!box || !d) return;
+  box.textContent = "";
+  box.classList.remove("hidden");
+  box.append(el("div", { class: "seltitle", text: "Selected: " + (d.callsign || d.name || d[m.key] || "") }),
+    el("button", { class: "selclear", text: "✕", title: "Clear selection", onclick: () => selectItem(name, null) }));
+  const grid = el("div", { class: "selgrid" });
+  for (const [k, label] of m.columns) {
+    if (d[k] === null || d[k] === undefined || d[k] === "") continue;
+    grid.append(el("span", { class: "small", text: label }), el("span", { text: fmt(d[k]) }));
+  }
+  box.append(grid);
+}
+
+// ---------- sensors dashboard ----------
+const U = {
+  imperial: () => (S.info.settings.units || "imperial") === "imperial",
+  temp(c) { return c == null ? "–" : (U.imperial() ? (c * 9 / 5 + 32).toFixed(1) + "°F" : c.toFixed(1) + "°C"); },
+  tempVal(c) { return c == null ? null : (U.imperial() ? c * 9 / 5 + 32 : c); },
+  tempDelta(d) { return U.imperial() ? d * 9 / 5 : d; },
+  speed(ms) { return ms == null ? "–" : (U.imperial() ? (ms * 2.23694).toFixed(0) + " mph" : (ms * 3.6).toFixed(0) + " km/h"); },
+  rain(mm) { return mm == null ? "–" : (U.imperial() ? (mm / 25.4).toFixed(2) + " in" : mm.toFixed(1) + " mm"); },
+  press(h) { return h == null ? "–" : (U.imperial() ? (h * 0.02953).toFixed(2) + " inHg" : h.toFixed(1) + " hPa"); },
+};
+const COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+const OFFLINE_SECS = 15 * 60;
+S.sensorRange = {};   // key -> hours shown in chart
+
+function buildSensorDashboard(v) {
+  const bar = el("div", { class: "form", style: "margin:4px 0 10px" },
+    el("span", { class: "small", id: "sensor-hint", text: "" }));
+  v.append(bar, el("div", { class: "sgrid", id: "sensor-cards" }),
+    el("details", { id: "sensor-others", class: "hidden" }, el("summary", { id: "sensor-others-sum" }),
+      el("div", { id: "sensor-others-list" })));
+}
+let sensorTimer = null;
+function scheduleSensorRefresh(delay = 1500) {
+  if (sensorTimer) return;
+  sensorTimer = setTimeout(() => { sensorTimer = null; loadSensors(); }, delay);
+}
+async function loadSensors() {
+  if (!document.getElementById("sensor-cards")) return;
+  let data;
+  try { data = await api("/api/sensors"); } catch { return; }
+  S.info.settings.units = data.units;
+  const list = data.sensors;
+  const starred = list.filter(s => s.starred);
+  const cards = document.getElementById("sensor-cards");
+  const shown = starred.length ? starred : list;
+  const others = starred.length ? list.filter(s => !s.starred) : [];
+  document.getElementById("sensor-hint").textContent = !list.length
+    ? "No sensors heard yet. Press Start and give it a few minutes."
+    : (starred.length ? "Showing your starred sensors." : "Tip: click ☆ on your own sensors to keep them on top and hide the neighbours'.");
+  cards.textContent = "";
+  for (const s of shown) cards.append(sensorCard(s));
+  const od = document.getElementById("sensor-others");
+  od.classList.toggle("hidden", !others.length);
+  document.getElementById("sensor-others-sum").textContent = `${others.length} other sensors nearby (neighbours, car tyre sensors…)`;
+  const ol = document.getElementById("sensor-others-list"); ol.textContent = "";
+  for (const s of others) {
+    ol.append(el("div", { class: "orow" },
+      el("button", { class: "star", text: "☆", title: "Star this sensor", onclick: () => setSensorMeta(s.key, { starred: true }) }),
+      el("span", { text: `${s.name || s.model}  · ch ${s.channel || "-"} · id ${s.id}` }),
+      el("span", { class: "small", text: `${U.temp(s.latest.temp_c)}${s.latest.humidity != null ? " · " + Math.round(s.latest.humidity) + "%" : ""} · ${ago(s.last_seen)} ago` })));
+  }
+}
+async function setSensorMeta(key, meta) {
+  try { await post("/api/sensors/meta", Object.assign({ key }, meta)); } catch (e) { alertBox(e.message); }
+  loadSensors();
+}
+function alertBox(msg) { const h = document.getElementById("sensor-hint"); if (h) h.textContent = "⚠ " + msg; }
+
+function sensorCard(s) {
+  const L_ = s.latest;
+  const offline = Date.now() / 1000 - s.last_seen > OFFLINE_SECS;
+  const card = el("div", { class: "scard" + (offline ? " offline" : "") });
+  const nameEl = el("span", { class: "sname", text: s.name || s.model, title: "Click to rename" });
+  nameEl.onclick = () => {
+    const inp = el("input", { value: s.name || "", placeholder: s.model, style: "min-width:0;width:160px" });
+    const save = () => setSensorMeta(s.key, { name: inp.value.trim() });
+    inp.onkeydown = e => { if (e.key === "Enter") save(); if (e.key === "Escape") loadSensors(); };
+    inp.onblur = save;
+    nameEl.replaceWith(inp); inp.focus();
+  };
+  card.append(el("div", { class: "shead" },
+    el("button", { class: "star" + (s.starred ? " on" : ""), text: s.starred ? "★" : "☆",
+      title: s.starred ? "Unstar" : "Star", onclick: () => setSensorMeta(s.key, { starred: !s.starred }) }),
+    nameEl,
+    el("span", { class: "small", style: "margin-left:auto", text: `${ago(s.last_seen)} ago` })));
+  card.append(el("div", { class: "small", text: `${s.model} · ch ${s.channel || "-"} · id ${s.id}` }));
+  const badges = el("div", { class: "badges" });
+  if (offline) badges.append(el("span", { class: "badge bad", text: "not heard for " + ago(s.last_seen) }));
+  if (s.battery_ok === 0) badges.append(el("span", { class: "badge bad", text: "battery low" }));
+  else if (s.battery_ok === 1) badges.append(el("span", { class: "badge ok", text: "battery OK" }));
+  if (L_.temp_c != null && L_.temp_c <= 0) badges.append(el("span", { class: "badge warn", text: "freezing" }));
+  card.append(badges);
+
+  if (L_.temp_c != null || L_.humidity != null) {
+    const tr = s.temp_trend_1h;
+    const arrow = tr == null ? "" : (Math.abs(tr) < 0.15 ? "→ steady" : (tr > 0 ? "▲ " : "▼ ") + Math.abs(U.tempDelta(tr)).toFixed(1) + "°/hr");
+    card.append(el("div", { class: "big" },
+      el("span", { text: U.temp(L_.temp_c) }),
+      el("span", { class: "small", style: "margin-left:8px", text: arrow })));
+    const parts = [];
+    if (L_.humidity != null) parts.push(`Humidity ${Math.round(L_.humidity)}%`);
+    if (s.temp_min_24h != null) parts.push(`24 h low ${U.temp(s.temp_min_24h)} · high ${U.temp(s.temp_max_24h)}`);
+    card.append(el("div", { class: "small", text: parts.join(" · ") }));
+  }
+  if (L_.wind_ms != null) card.append(windBlock(s));
+  if (L_.pressure_hpa != null) {
+    const t = s.pressure_trend_3h;
+    card.append(el("div", { class: "small", style: "margin-top:6px",
+      text: `Pressure ${U.press(L_.pressure_hpa)} ${t == null ? "" : (Math.abs(t) < 1 ? "→ steady" : (t > 0 ? "▲ rising" : "▼ falling"))}` }));
+  }
+  if (s.rain_days) card.append(rainBlock(s));
+
+  // chart
+  const hasChart = s.has.includes("temp_c") || s.has.includes("humidity") || s.has.includes("wind_ms");
+  if (hasChart) {
+    const range = S.sensorRange[s.key] || 24;
+    const chartBox = el("div", { class: "chart" });
+    const btns = el("div", { class: "rangebtns" });
+    for (const [h, lab] of [[24, "24 h"], [168, "7 days"]])
+      btns.append(el("button", { class: h === range ? "on" : "", text: lab, onclick: () => { S.sensorRange[s.key] = h; loadSensors(); } }));
+    card.append(btns, chartBox);
+    api(`/api/sensors/history?key=${encodeURIComponent(s.key)}&hours=${range}`).then(pts => drawChart(chartBox, pts, s, range)).catch(() => {});
+  }
+  return card;
+}
+
+function windBlock(s) {
+  const L_ = s.latest, deg = L_.wind_dir;
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 80 80"); svg.setAttribute("width", "80"); svg.setAttribute("height", "80");
+  const add = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text) e.textContent = text; svg.append(e); return e; };
+  add("circle", { cx: 40, cy: 40, r: 32, fill: "none", stroke: "#4b5563", "stroke-width": 1.5 });
+  [["N", 40, 14], ["E", 69, 44], ["S", 40, 74], ["W", 11, 44]].forEach(([t, x, y]) => add("text", { x, y, "text-anchor": "middle", "font-size": 9, fill: "#8b96a5" }, t));
+  if (deg != null) {
+    const g = add("g", { transform: `rotate(${deg} 40 40)` });
+    const a = document.createElementNS(NS, "polygon"); a.setAttribute("points", "40,12 35,40 45,40"); a.setAttribute("fill", "#f0883e"); g.append(a);
+    const b = document.createElementNS(NS, "polygon"); b.setAttribute("points", "40,68 35,40 45,40"); b.setAttribute("fill", "#4b5563"); g.append(b);
+  }
+  const dirTxt = deg == null ? "" : `from ${COMPASS[Math.round(deg / 22.5) % 16]} (${Math.round(deg)}°)`;
+  return el("div", { class: "wind" }, svg, el("div", {},
+    el("div", { class: "big2", text: U.speed(L_.wind_ms) }),
+    el("div", { class: "small", text: dirTxt }),
+    el("div", { class: "small", text: `Gust ${U.speed(L_.gust_ms)} · max today ${U.speed(s.gust_max_today)}` })));
+}
+
+function rainBlock(s) {
+  const days = s.rain_days, max = Math.max(1, ...days.map(d => d.mm));
+  const bars = el("div", { class: "rainbars" });
+  for (const d of days) bars.append(el("div", { class: "rb", title: `${d.date}: ${U.rain(d.mm)}` },
+    el("div", { class: "rbfill", style: `height:${Math.max(2, d.mm / max * 100)}%` }), el("span", { text: d.date[0] })));
+  return el("div", { style: "margin-top:8px" },
+    el("div", { class: "small", text: `Rain today ${U.rain(days[days.length - 1].mm)} · 7 days ${U.rain(days.reduce((a, d) => a + d.mm, 0))}` }), bars);
+}
+
+function drawChart(box, pts, s, hours) {
+  box.textContent = "";
+  const series = [];
+  if (s.has.includes("temp_c")) series.push({ key: "temp_c", color: "#36c2ff", conv: U.tempVal, label: U.imperial() ? "°F" : "°C" });
+  if (s.has.includes("humidity")) series.push({ key: "humidity", color: "#3fb950", conv: v => v, label: "%", dash: "4 3" });
+  if (!series.length && s.has.includes("wind_ms")) series.push({ key: "wind_ms", color: "#f0883e", conv: v => U.imperial() ? v * 2.23694 : v * 3.6, label: U.imperial() ? "mph" : "km/h" });
+  if (pts.length < 2) { box.append(el("div", { class: "small", text: "Chart appears after a few readings." })); return; }
+  const W = 320, H = 120, P = { l: 34, r: 30, t: 8, b: 18 };
+  const t0 = pts[0].ts, t1 = pts[pts.length - 1].ts;
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("width", "100%");
+  const add = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; svg.append(e); return e; };
+  const x = t => P.l + (t - t0) / Math.max(1, t1 - t0) * (W - P.l - P.r);
+  series.forEach((sr, i) => {
+    const vals = pts.map(p => p[sr.key] == null ? null : sr.conv(p[sr.key]));
+    const ok = vals.filter(v => v != null);
+    if (!ok.length) return;
+    let lo = Math.min(...ok), hi = Math.max(...ok);
+    if (hi - lo < 2) { lo -= 1; hi += 1; }
+    sr.y = v => P.t + (1 - (v - lo) / (hi - lo)) * (H - P.t - P.b);
+    sr.vals = vals;
+    let d = "";
+    vals.forEach((v, j) => { if (v != null) d += (d && vals[j - 1] != null ? "L" : "M") + x(pts[j].ts).toFixed(1) + "," + sr.y(v).toFixed(1); });
+    add("path", { d, fill: "none", stroke: sr.color, "stroke-width": 1.6, "stroke-dasharray": sr.dash || "" });
+    const ax = i === 0 ? 2 : W - P.r + 2, anchor = "start";
+    add("text", { x: ax, y: P.t + 8, "font-size": 9, fill: sr.color, "text-anchor": anchor }, hi.toFixed(0) + sr.label);
+    add("text", { x: ax, y: H - P.b, "font-size": 9, fill: sr.color, "text-anchor": anchor }, lo.toFixed(0) + sr.label);
+  });
+  const tfmt = t => hours > 48 ? new Date(t * 1000).toLocaleDateString([], { weekday: "short" }) : new Date(t * 1000).toLocaleTimeString([], { hour: "numeric" });
+  add("text", { x: P.l, y: H - 4, "font-size": 9, fill: "#8b96a5" }, tfmt(t0));
+  add("text", { x: W - P.r, y: H - 4, "font-size": 9, fill: "#8b96a5", "text-anchor": "end" }, tfmt(t1));
+  const cursor = add("line", { y1: P.t, y2: H - P.b, stroke: "#8b96a5", "stroke-width": 0.6, visibility: "hidden" });
+  const tip = el("div", { class: "small tip", text: "" });
+  svg.addEventListener("mousemove", ev => {
+    const r = svg.getBoundingClientRect();
+    const tx = t0 + ((ev.clientX - r.left) / r.width * W - P.l) / (W - P.l - P.r) * (t1 - t0);
+    let j = 0; for (let k = 0; k < pts.length; k++) if (Math.abs(pts[k].ts - tx) < Math.abs(pts[j].ts - tx)) j = k;
+    cursor.setAttribute("x1", x(pts[j].ts)); cursor.setAttribute("x2", x(pts[j].ts)); cursor.setAttribute("visibility", "visible");
+    tip.textContent = new Date(pts[j].ts * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) + "  " +
+      series.filter(sr => sr.vals && sr.vals[j] != null).map(sr => sr.vals[j].toFixed(1) + sr.label).join("  ");
+  });
+  svg.addEventListener("mouseleave", () => { cursor.setAttribute("visibility", "hidden"); tip.textContent = ""; });
+  box.append(svg, tip);
+}
+setInterval(() => { if (S.current === "sensors") loadSensors(); }, 30000);
 
 // ---------- listen ----------
 function setupListen(m, form, startBtn, stopBtn) {
@@ -286,7 +550,7 @@ function buildDashboard() {
 }
 function renderDashboard() {
   const dv = document.getElementById("dash-devices"); dv.textContent = "";
-  if (!S.devices.length) dv.append(el("p", { class: "small", text: "No RTL-SDR found. Check the USB cable, the driver (Zadig on Windows), and that rtl_test is installed." }));
+  if (!S.devices.length) dv.append(el("p", { class: "small", text: "No RTL-SDR is plugged into this computer. That's fine for Aircraft in remote mode (it reads dump1090 on another PC). For other modes, plug a dongle in here; on Windows it needs the WinUSB driver (Zadig)." }));
   for (const d of S.devices) dv.append(el("p", { text: `#${d.index}  ${d.name}  ${d.serial ? "SN " + d.serial : ""}  ${d.in_use_by ? "- in use by " + d.in_use_by : "- free"}` }));
   const g = document.getElementById("dash-modes"); g.textContent = "";
   for (const m of Object.values(S.modes)) {
@@ -343,13 +607,16 @@ function buildTools() {
     f("station_lat", "Station latitude", st.station_lat, "number"), f("station_lon", "Station longitude", st.station_lon, "number"),
     f("port", "Web port (restart needed)", st.port, "number"), f("acars_template", "ACARS command template", st.acars_template));
   form.querySelector("[name=acars_template]").style.minWidth = "380px";
+  const unitSel = el("select", { name: "units" }, el("option", { value: "imperial", text: "US (°F, mph, in, inHg)" }), el("option", { value: "metric", text: "Metric (°C, km/h, mm, hPa)" }));
+  unitSel.value = st.units || "imperial";
+  form.append(el("label", {}, "Units", unitSel));
   const logChk = el("input", { type: "checkbox", name: "log_to_disk" });
   logChk.checked = st.log_to_disk;
   form.append(el("label", {}, "Save decodes to data/logs", logChk));
   const msg = el("span", { class: "small" });
   form.append(el("button", { class: "primary", text: "Save settings", onclick: async () => {
     const data = {};
-    form.querySelectorAll("input").forEach(i => data[i.name] = i.type === "checkbox" ? i.checked : i.value);
+    form.querySelectorAll("input,select").forEach(i => data[i.name] = i.type === "checkbox" ? i.checked : i.value);
     try { const r = await post("/api/settings", data); S.info.settings = r.settings; msg.textContent = "Saved. Reload the page for map/default changes."; }
     catch (e) { msg.textContent = "Error: " + e.message; }
   } }), msg);
@@ -377,7 +644,7 @@ function connect() {
   es.onerror = () => { conn.textContent = "reconnecting…"; conn.className = "badge bad"; };
   es.onmessage = ev => {
     const msg = JSON.parse(ev.data);
-    if (msg.kind === "event") addEvent(msg.mode, msg);
+    if (msg.kind === "event") { addEvent(msg.mode, msg); if (msg.mode === "sensors" && S.current === "sensors") scheduleSensorRefresh(); }
     else if (msg.kind === "status") updateStatus(msg.mode, msg.data);
     else if (msg.kind === "log") {
       const lg = document.getElementById(`log-${msg.mode}`);

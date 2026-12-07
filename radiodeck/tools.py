@@ -35,7 +35,8 @@ TOOLS = {
         "windows": "Build with MSYS2 or download a Windows build, then place multimon-ng.exe in the bin folder.",
     },
     "rtl_433": {
-        "names": ["rtl_433"],
+        # Windows zips can contain several builds; only the -rtlsdr one can open a dongle
+        "names": ["rtl_433-rtlsdr", "rtl_433"],
         "used_by": "433/315/868/915 MHz sensors",
         "linux": "sudo apt install rtl-433",
         "windows": "Windows zip from github.com/merbanan/rtl_433/releases (installer tries to download it).",

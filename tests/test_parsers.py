@@ -123,6 +123,43 @@ def test_pager_command():
     assert "FLEX" in mm and "POCSAG1200" in mm and mm[-1] == "-"
 
 
+def test_sensor_normalize():
+    from radiodeck.sensorstore import normalize
+    n = normalize({"temperature_F": 50, "humidity": 60, "wind_avg_km_h": 36, "wind_max_mi_h": 10,
+                   "wind_dir_deg": 270, "rain_in": 1, "pressure_kPa": 230})
+    assert abs(n["temp_c"] - 10) < 0.01 and n["humidity"] == 60 and abs(n["wind_ms"] - 10) < 0.01
+    assert abs(n["gust_ms"] - 4.4704) < 0.001 and n["wind_dir"] == 270 and abs(n["rain_mm"] - 25.4) < 0.01
+    assert n["pressure_hpa"] is None          # tyre pressure is not barometric
+
+
+def test_sensor_store(tmp_path=None):
+    import tempfile, time
+    from pathlib import Path
+    from radiodeck.sensorstore import SensorStore, _rain_total
+    d = Path(tempfile.mkdtemp())
+    st = SensorStore(d / "t.db")
+    now = time.time()
+    base = {"model": "Acurite-Tower", "id": 1, "channel": "A", "battery_ok": 1}
+    for i in range(30):
+        st.add(dict(base, temperature_C=10 + i * 0.1, humidity=50), now - 3600 + i * 120)
+    st.add(dict(base, temperature_C=99), now - 3600 + 29 * 120 + 1)   # duplicate within 5 s: not stored
+    key = "Acurite-Tower|1|A"
+    assert st.set_meta(key, name="Porch", starred=True)
+    s = st.summary(now)[0]
+    assert s["name"] == "Porch" and s["starred"] and s["count"] == 31
+    assert abs(s["latest"]["temp_c"] - 12.9) < 0.01 and abs(s["temp_max_24h"] - 12.9) < 0.01
+    assert s["temp_trend_1h"] is not None and s["temp_trend_1h"] > 2.5
+    assert len(st.history(key, 24)) == 30
+    assert _rain_total([1, 2, 5, 0.5, 1.5]) == 5.0     # counter reset handled
+    assert not st.set_meta("nope", starred=True)
+
+
+def test_sensors_mode_logs_text():
+    from radiodeck.modes.sensors import SensorsMode
+    m = SensorsMode()
+    assert m.parse_line("rtl_433 version 25.12") is None
+
+
 if __name__ == "__main__":
     n = 0
     for name, fn in list(globals().items()):

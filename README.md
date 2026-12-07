@@ -7,7 +7,7 @@ APRS, ACARS and utility meters, or just listen to a frequency. Everything runs i
 Inspired by [iNTERCEPT](https://github.com/smittix/intercept) (Apache-2.0). This is an
 independent, original implementation; no iNTERCEPT code is used.
 
-![Pager decoding (demo mode)](docs/screenshots/pager.png)
+![Sensors dashboard (demo mode)](docs/screenshots/sensors.png)
 
 ## How it works
 
@@ -31,13 +31,13 @@ interface instead of a separate command-line window for each decoder.
 | Antenna | Matched to the band: ~1090 MHz for aircraft, ~162 MHz for AIS/weather, ~144 MHz for APRS, 433 MHz for sensors |
 | Browser | Any current Chrome, Edge or Firefox |
 
-## Features (v1.1.0)
+## Features (v1.2.0)
 
 | Mode | What it does | Decoder it runs |
 |---|---|---|
 | Pager | POCSAG 512/1200/2400 + FLEX messages | `rtl_fm` → `multimon-ng` |
-| Sensors | 433/315/868/915 MHz weather stations, tyre sensors, doorbells (250+ protocols) | `rtl_433` |
-| Aircraft | ADS-B live map + table. **Local** (runs dump1090) or **Remote** (reads port 30003 from another PC) | `dump1090` / `readsb` |
+| Sensors | 433/315/868/915 MHz weather stations, thermometers, tyre sensors (250+ protocols). Dashboard with a card per sensor: temperature/humidity charts (24 h / 7 days), wind compass, rain totals, pressure trend. You can name and star your own sensors and hide the neighbours'. History is saved. | `rtl_433` |
+| Aircraft | ADS-B: tall live map next to the plane list. Click a plane (on the map or in the list) to highlight it and see its details. **Local** (runs dump1090) or **Remote** (reads port 30003 from another PC) | `dump1090` / `readsb` |
 | Vessels | AIS ship map + table | `AIS-catcher` |
 | ACARS | Aircraft VHF text messages, up to 8 channels | `acarsdec` |
 | APRS | Ham packet positions on a map (plain, compressed and Mic-E) | `rtl_fm` → `multimon-ng` |
@@ -54,8 +54,10 @@ Also included:
 
 ## Screenshots
 
-| Dashboard | Tools & settings |
+| Aircraft | Pager |
 |---|---|
+| ![Aircraft](docs/screenshots/aircraft.png) | ![Pager](docs/screenshots/pager.png) |
+| **Dashboard** | **Tools & settings** |
 | ![Dashboard](docs/screenshots/dashboard.png) | ![Tools](docs/screenshots/tools.png) |
 
 *Screenshots taken in `--demo` mode with simulated data.*
@@ -66,8 +68,8 @@ Download from the **[Releases page](https://github.com/ImmortalVenm/radiodeck/re
 
 | System | File | How |
 |---|---|---|
-| Windows 10/11 | `RadioDeck-1.1.0-Setup.exe` | Double-click it. No admin rights needed. It adds Start Menu and desktop shortcuts, plus an uninstaller under *Settings → Apps*. During setup, a window installs Python (if missing) and downloads the decoders. |
-| Ubuntu 22.04+ / Debian 12+ / Raspberry Pi OS | `radiodeck_1.1.0_all.deb` | `sudo apt install ./radiodeck_1.1.0_all.deb`, then run `radiodeck` or open it from the app menu. rtl-sdr, multimon-ng, rtl_433 and dump1090 install automatically. |
+| Windows 10/11 | `RadioDeck-1.2.0-Setup.exe` | Double-click it. No admin rights needed. It adds Start Menu and desktop shortcuts, plus an uninstaller under *Settings → Apps*. During setup, a window installs Python (if missing) and downloads the decoders. |
+| Ubuntu 22.04+ / Debian 12+ / Raspberry Pi OS | `radiodeck_1.2.0_all.deb` | `sudo apt install ./radiodeck_1.2.0_all.deb`, then run `radiodeck` or open it from the app menu. rtl-sdr, multimon-ng, rtl_433 and dump1090 install automatically. |
 
 Windows may show **"Windows protected your PC"** because the installer isn't code-signed.
 Click **More info → Run anyway**.
@@ -129,6 +131,10 @@ There is **no login**. Only use `--lan` on a network you trust.
 - **Aircraft from another PC:** set Source = `remote`, Host = that PC's IP, Port = `30003`.
   The other PC must run dump1090 with `--net`.
 - **Map centre:** set your station latitude/longitude under *Tools & settings*.
+- **Your sensors:** on the Sensors page, click ☆ on your own sensors and click a name to rename it.
+  Once one is starred, everything else (neighbours' thermometers, passing cars' tyre sensors) is folded away.
+  AcuRite tower sensors show the A/B/C switch letter as "ch".
+- **Units:** US (°F, mph, in, inHg) or metric, under *Tools & settings*. Sensor history is kept for 30 days in `data/sensors.db`.
 - **ACARS:** acarsdec forks use different command-line options. If yours isn't the
   TLeconte 3.x version, edit the *ACARS command template* setting. Placeholders:
   `{bin} {gain_opt} {gain} {ppm} {device} {freqs}`.

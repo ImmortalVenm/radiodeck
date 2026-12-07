@@ -33,9 +33,10 @@ class AdsbMode(Mode):
     fields = [
         {"name": "source", "label": "Source", "type": "select", "default": "local",
          "options": ["local", "remote"]},
-        {"name": "host", "label": "Remote host (remote only)", "type": "text", "default": "192.168.1.50"},
+        {"name": "host", "label": "Remote host (dump1090 PC)", "type": "text", "default": "192.168.1.50",
+         "show_if": {"source": "remote"}},
         {"name": "port", "label": "SBS port", "type": "number", "default": 30003},
-        DEVICE_FIELD, GAIN_FIELD,
+        dict(DEVICE_FIELD, show_if={"source": "local"}), dict(GAIN_FIELD, show_if={"source": "local"}),
     ]
     columns = [("icao", "ICAO"), ("callsign", "Callsign"), ("altitude", "Alt ft"),
                ("speed", "Speed kt"), ("track", "Track°"), ("vrate", "V/S fpm"),
