@@ -218,7 +218,10 @@ class Desktop:
         if icon:
             kwargs["icon"] = icon
         log.info("Opening the window")
-        webview.start(debug=bool(os.environ.get("RADIODECK_DEBUG")), **kwargs)
+        try:
+            webview.start(debug=bool(os.environ.get("RADIODECK_DEBUG")), **kwargs)
+        except TypeError:
+            webview.start(debug=bool(os.environ.get("RADIODECK_DEBUG")))   # older pywebview: no icon option
         log.info("Window loop ended")
 
 
