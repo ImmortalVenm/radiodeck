@@ -55,6 +55,26 @@ jobs:
           $page = Invoke-WebRequest http://127.0.0.1:5099/ -UseBasicParsing
           if ($page.StatusCode -ne 200) { throw "Main page failed" }
           Stop-Process -Id $p.Id -Force
+      - name: Window mode test (diagnostic)
+        continue-on-error: true
+        run: |
+          $env:RADIODECK_HOME = "$env:RUNNER_TEMP\rd-win"
+          $p = Start-Process -FilePath dist\RadioDeck\RadioDeck.exe -ArgumentList "--demo" -PassThru
+          Start-Sleep -Seconds 25
+          $alive = -not $p.HasExited
+          $code = if ($p.HasExited) { "{0} (0x{1:X8})" -f $p.ExitCode, $p.ExitCode } else { "still running" }
+          $desk = try { (Invoke-RestMethod http://127.0.0.1:5050/api/info).desktop } catch { "no answer" }
+          Write-Output "::notice title=Window test::alive=$alive exit=$code desktop=$desk"
+          foreach ($f in @("radiodeck.log", "crash.log")) {
+            $path = "$env:RADIODECK_HOME\data\logs\$f"
+            if (Test-Path $path) {
+              $txt = (Get-Content $path | Select-Object -Last 60) -join "%0A"
+              $txt = $txt.Replace("::", ": :")
+              Write-Output "::notice title=$f::$txt"
+            }
+          }
+          if ($alive) { Stop-Process -Id $p.Id -Force }
+          if (-not $alive) { exit 1 }
       - name: Build the installer (NSIS)
         run: |
           choco install nsis -y --no-progress

@@ -48,6 +48,19 @@ def _setup_logging():
         handlers=[logging.FileHandler(path, encoding="utf-8")] +
                  ([logging.StreamHandler(sys.stderr)] if sys.stderr and not config.FROZEN else []))
     logging.getLogger("werkzeug").setLevel(logging.WARNING)
+    logging.getLogger("pywebview").setLevel(logging.DEBUG)
+    # Record crashes deep inside Windows/GTK libraries (which skip normal error handling).
+    try:
+        import faulthandler
+        _setup_logging.crash_file = open(config.LOG_DIR / "crash.log", "a", encoding="utf-8")
+        _setup_logging.crash_file.write(f"--- start {time.strftime('%Y-%m-%d %H:%M:%S')} pid {os.getpid()}\n")
+        _setup_logging.crash_file.flush()
+        faulthandler.enable(_setup_logging.crash_file, all_threads=True)
+    except Exception:
+        pass
+    sys.excepthook = lambda t, v, tb: log.critical("Unhandled error", exc_info=(t, v, tb))
+    threading.excepthook = lambda a: log.critical("Unhandled error in thread %s", a.thread.name,
+                                                  exc_info=(a.exc_type, a.exc_value, a.exc_traceback))
 
 
 def _other_instance(port):
@@ -178,19 +191,22 @@ class Desktop:
             return None
 
     def run(self):
+        log.info("Loading the window library")
         import webview
+        log.info("pywebview %s", getattr(webview, "__version__", "?"))
         self.window = webview.create_window(
             APP_NAME, self.url, width=1440, height=920, min_size=(900, 600),
             background_color="#0d1117")
         self.window.events.closing += self._on_closing
         self.window.events.closed += lambda: self.quit()
+        log.info("Starting the tray icon")
         self.tray = self.make_tray()
+        log.info("Tray icon %s", "running" if self.tray else "not available")
         icon = str(config.APP_DIR / "packaging" / "icons" / "radiodeck.png")
-        kwargs = {"icon": icon} if os.path.exists(icon) else {}
-        try:
-            webview.start(**kwargs)
-        except TypeError:
-            webview.start()      # older pywebview without the icon option
+        kwargs = {"icon": icon} if os.path.exists(icon) and not sys.platform.startswith("win") else {}
+        log.info("Opening the window")
+        webview.start(debug=bool(os.environ.get("RADIODECK_DEBUG")), **kwargs)
+        log.info("Window loop ended")
 
 
 # ---------------------------------------------------------------- entry
