@@ -802,6 +802,11 @@ function buildTools() {
   const unitSel = el("select", { name: "units" }, el("option", { value: "imperial", text: "US (°F, mph, in, inHg)" }), el("option", { value: "metric", text: "Metric (°C, km/h, mm, hPa)" }));
   unitSel.value = st.units || "imperial";
   form.append(el("label", {}, "Units", unitSel));
+  if (S.info.desktop) {
+    const trayChk = el("input", { type: "checkbox", name: "close_to_tray" });
+    trayChk.checked = st.close_to_tray == null ? /windows/i.test(S.info.platform) : st.close_to_tray;
+    form.append(el("label", {}, "Closing the window keeps RadioDeck running in the tray", trayChk));
+  }
   const nwsChk = el("input", { type: "checkbox", name: "nws_enabled" });
   nwsChk.checked = st.nws_enabled !== false;
   form.append(el("label", {}, "Use NWS forecast and alerts (internet)", nwsChk));

@@ -1,0 +1,97 @@
+# Builds the RadioDeck installers on GitHub's own Windows and Ubuntu machines.
+# - Every push to main: run the tests and build both installers (download them from the run's "Artifacts").
+# - Publishing a release: the same, then the installers are attached to that release automatically.
+name: Build installers
+
+on:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "flask>=2.0,<4"
+      - run: python tests/test_parsers.py
+        env:
+          RADIODECK_HOME: ${{ runner.temp }}/radiodeck-test
+
+  windows:
+    needs: tests
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python packages
+        run: pip install -r requirements.txt pyinstaller
+      - name: Build RadioDeck.exe (standalone, no console)
+        run: pyinstaller packaging/radiodeck.spec --noconfirm --distpath dist --workpath build/pyi
+      - name: Smoke test the built program
+        run: |
+          $env:RADIODECK_HOME = "$env:RUNNER_TEMP\rd-smoke"
+          $p = Start-Process -FilePath dist\RadioDeck\RadioDeck.exe -ArgumentList "--server","--no-browser","--port","5099","--demo" -PassThru
+          $ok = $false
+          foreach ($i in 1..30) {
+            Start-Sleep -Seconds 2
+            try { $info = Invoke-RestMethod http://127.0.0.1:5099/api/info; $ok = $true; break } catch {}
+          }
+          if (-not $ok) { Get-Content "$env:RADIODECK_HOME\data\logs\radiodeck.log" -ErrorAction SilentlyContinue; throw "RadioDeck.exe did not answer" }
+          "Answered: $($info.app) $($info.version) on $($info.platform)"
+          $page = Invoke-WebRequest http://127.0.0.1:5099/ -UseBasicParsing
+          if ($page.StatusCode -ne 200) { throw "Main page failed" }
+          Stop-Process -Id $p.Id -Force
+      - name: Build the installer (NSIS)
+        run: |
+          choco install nsis -y --no-progress
+          $v = (Get-Content VERSION).Trim()
+          & "C:\Program Files (x86)\NSIS\makensis.exe" /V2 "/DVERSION=$v" packaging\windows\radiodeck.nsi
+          if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
+          Get-ChildItem dist\*.exe | Format-Table Name, Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RadioDeck-Windows-Setup
+          path: dist/RadioDeck-*-Setup.exe
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" (Get-ChildItem dist\RadioDeck-*-Setup.exe).FullName --clobber
+
+  ubuntu:
+    needs: tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the .deb
+        run: bash packaging/build_deb.sh
+      - name: Test install
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ./dist/radiodeck_*_all.deb
+          RADIODECK_HOME=/tmp/rd timeout 15 radiodeck --server --no-browser --port 5099 --demo &
+          sleep 6
+          curl -sf http://127.0.0.1:5099/api/info
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RadioDeck-Ubuntu-deb
+          path: dist/radiodeck_*_all.deb
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" dist/radiodeck_*_all.deb --clobber

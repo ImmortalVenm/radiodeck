@@ -34,6 +34,9 @@ fi
 say "Installing system packages (sudo password may be requested)"
 sudo apt-get update
 sudo apt-get install -y python3 python3-venv python3-pip git build-essential cmake pkg-config \
+  libusb-1.0-0-dev rtl-sdr librtlsdr-dev multimon-ng \
+  python3-webview python3-pystray python3-pil gir1.2-webkit2-4.1 gir1.2-ayatanaappindicator3-0.1 \
+  || sudo apt-get install -y python3 python3-venv python3-pip git build-essential cmake pkg-config \
   libusb-1.0-0-dev rtl-sdr librtlsdr-dev multimon-ng
 
 # rtl_433 package name differs between releases
@@ -85,7 +88,7 @@ getent group plugdev >/dev/null && sudo usermod -aG plugdev "$USER" || true
 
 say "Creating Python environment"
 cd "$APP_DIR"
-python3 -m venv .venv
+python3 -m venv --system-site-packages .venv   # sees the system's app-window packages
 .venv/bin/pip install --upgrade pip >/dev/null
 .venv/bin/pip install -r requirements.txt
 chmod +x start.sh
@@ -98,7 +101,8 @@ Type=Application
 Name=RadioDeck
 Comment=SDR signal monitoring
 Exec=$APP_DIR/start.sh
-Terminal=true
+Icon=$APP_DIR/packaging/icons/radiodeck.png
+Terminal=false
 Categories=HamRadio;Network;
 EOF
 
@@ -112,7 +116,7 @@ After=network-online.target
 
 [Service]
 WorkingDirectory=$APP_DIR
-ExecStart=$APP_DIR/.venv/bin/python $APP_DIR/run.py --lan --no-browser
+ExecStart=$APP_DIR/.venv/bin/python $APP_DIR/run.py --lan --server --no-browser
 Restart=on-failure
 
 [Install]

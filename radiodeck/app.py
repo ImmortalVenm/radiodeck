@@ -33,6 +33,7 @@ def index():
 @app.get("/api/info")
 def info():
     return jsonify({"app": APP_NAME, "version": __version__, "demo": app.config["DEMO"],
+                    "desktop": bool(app.config.get("DESKTOP")),
                     "platform": f"{platform.system()} {platform.release()}",
                     "python": platform.python_version(), "settings": config.get()})
 
@@ -152,7 +153,7 @@ def settings():
                     data[k] = float(data[k])
             if "port" in data:
                 data["port"] = int(data["port"])
-            for k in ("log_to_disk", "nws_enabled"):
+            for k in ("log_to_disk", "nws_enabled", "close_to_tray"):
                 if k in data:
                     data[k] = bool(data[k])
             if "units" in data and data["units"] not in ("imperial", "metric"):
@@ -228,6 +229,17 @@ def weather_nws():
 @app.get("/api/spaceweather")
 def space_weather():
     return jsonify(spaceweather.summary(force=request.args.get("refresh") == "1"))
+
+
+@app.post("/api/desktop/show")
+def desktop_show():
+    """A second launch of RadioDeck asks the running one to show its window."""
+    if request.remote_addr not in ("127.0.0.1", "::1"):
+        return _err("Not allowed", 403)
+    desk = app.config.get("DESKTOP")
+    if desk:
+        desk.show()
+    return jsonify({"ok": bool(desk)})
 
 
 def stop_all():

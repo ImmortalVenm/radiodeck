@@ -16,6 +16,8 @@ find "$PKG/opt/radiodeck" -name __pycache__ -prune -exec rm -rf {} +
 # Command-line launcher
 cat > "$PKG/usr/bin/radiodeck" <<'EOF'
 #!/bin/sh
+# RadioDeck: opens in its own window with a tray icon.
+#   radiodeck --server   no window (headless PC); open http://127.0.0.1:5050
 # Settings/logs live in ~/.local/share/radiodeck (the program folder is read-only).
 exec /usr/bin/python3 /opt/radiodeck/run.py "$@"
 EOF
@@ -27,10 +29,11 @@ cat > "$PKG/usr/share/applications/radiodeck.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
 Name=RadioDeck
-Comment=SDR signal monitor (pagers, sensors, aircraft, ships, APRS)
+Comment=SDR signal monitor (pagers, sensors, aircraft, ships, APRS, weather)
 Exec=radiodeck
 Icon=radiodeck
-Terminal=true
+Terminal=false
+StartupWMClass=RadioDeck
 Categories=HamRadio;Network;
 EOF
 
@@ -57,14 +60,15 @@ Priority: optional
 Architecture: all
 Installed-Size: ${SIZE}
 Depends: python3 (>= 3.9), python3-flask (>= 2.0), rtl-sdr, multimon-ng
-Recommends: rtl-433
+Recommends: rtl-433, python3-webview, python3-pystray, python3-pil, gir1.2-webkit2-4.1, gir1.2-ayatanaappindicator3-0.1
 Suggests: dump1090-mutability
 Maintainer: James Trotter <149183185+ImmortalVenm@users.noreply.github.com>
 Homepage: https://github.com/ImmortalVenm/radiodeck
 Description: Browser-based SDR signal monitor for RTL-SDR dongles
  RadioDeck decodes pagers (POCSAG/FLEX), 433 MHz sensors, aircraft (ADS-B),
  ships (AIS), ACARS, APRS and utility meters, and plays live audio, all from
- one web dashboard. Start it with 'radiodeck' and open http://127.0.0.1:5050.
+ one app window. Start it from the app menu or with 'radiodeck'
+ ('radiodeck --server' runs it without a window, for a headless PC).
  AIS-catcher, acarsdec and rtlamr are optional and installed separately.
 EOF
 

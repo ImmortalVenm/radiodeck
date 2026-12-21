@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start RadioDeck. Extra options: --demo  --lan  --port 5051
+# Start RadioDeck (app window + tray). Options: --demo  --lan  --server  --port 5051
 cd "$(dirname "$0")"
 if [ ! -x .venv/bin/python ]; then
   echo "Not installed yet. Run ./install/install_linux.sh first."; exit 1

@@ -1,7 +1,9 @@
 # RadioDeck installer for Windows 10/11.
 # Run via install_windows.bat (double-click) or:
-#   powershell -ExecutionPolicy Bypass -File install\install_windows.ps1 [-SkipTools] [-NoShortcut]
-param([switch]$SkipTools, [switch]$NoShortcut)
+#   powershell -ExecutionPolicy Bypass -File install\install_windows.ps1 [-SkipTools] [-NoShortcut] [-ToolsOnly]
+# -ToolsOnly: only download the decoder programs (used by RadioDeck-Setup.exe, which already
+#             contains everything else).
+param([switch]$SkipTools, [switch]$NoShortcut, [switch]$ToolsOnly)
 
 $ErrorActionPreference = "Stop"
 $AppDir = Split-Path -Parent $PSScriptRoot
@@ -11,28 +13,30 @@ $BinDir = Join-Path $AppDir "bin"
 function Say($t)  { Write-Host "`n==> $t" -ForegroundColor Cyan }
 function Warn($t) { Write-Host "[!] $t" -ForegroundColor Yellow }
 
-# ---------- Python ----------
-Say "Checking Python 3.9+"
-$py = $null
-foreach ($c in @("py -3", "python")) {
-    try {
-        $v = Invoke-Expression "$c -c `"import sys; print(sys.version_info[:2] >= (3,9))`"" 2>$null
-        if ($v -eq "True") { $py = $c; break }
-    } catch {}
-}
-if (-not $py) {
-    Warn "Python not found. Installing Python 3.12 with winget..."
-    winget install -e --id Python.Python.3.12 --accept-package-agreements --accept-source-agreements
-    $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
-    $py = "py -3"
-}
-Write-Host "Using: $py"
+if (-not $ToolsOnly) {
+    # ---------- Python ----------
+    Say "Checking Python 3.9+"
+    $py = $null
+    foreach ($c in @("py -3", "python")) {
+        try {
+            $v = Invoke-Expression "$c -c `"import sys; print(sys.version_info[:2] >= (3,9))`"" 2>$null
+            if ($v -eq "True") { $py = $c; break }
+        } catch {}
+    }
+    if (-not $py) {
+        Warn "Python not found. Installing Python 3.12 with winget..."
+        winget install -e --id Python.Python.3.12 --accept-package-agreements --accept-source-agreements
+        $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
+        $py = "py -3"
+    }
+    Write-Host "Using: $py"
 
-Say "Creating Python environment (.venv)"
-Set-Location $AppDir
-Invoke-Expression "$py -m venv .venv"
-& "$AppDir\.venv\Scripts\python.exe" -m pip install --upgrade pip | Out-Null
-& "$AppDir\.venv\Scripts\python.exe" -m pip install -r requirements.txt
+    Say "Creating Python environment (.venv)"
+    Set-Location $AppDir
+    Invoke-Expression "$py -m venv .venv"
+    & "$AppDir\.venv\Scripts\python.exe" -m pip install --upgrade pip | Out-Null
+    & "$AppDir\.venv\Scripts\python.exe" -m pip install -r requirements.txt
+}
 
 # ---------- Decoder programs ----------
 function Get-ReleaseZip($repo, $patterns, $folder) {
@@ -72,7 +76,7 @@ if (-not $SkipTools) {
 }
 
 # ---------- Shortcut ----------
-if (-not $NoShortcut) {
+if (-not $NoShortcut -and -not $ToolsOnly) {
     Say "Creating desktop shortcut"
     $ws = New-Object -ComObject WScript.Shell
     $lnk = $ws.CreateShortcut((Join-Path ([Environment]::GetFolderPath("Desktop")) "RadioDeck.lnk"))
@@ -84,13 +88,20 @@ if (-not $NoShortcut) {
 }
 
 Say "Checking tools"
+if ($ToolsOnly) {
+    foreach ($n in @("rtl_fm", "rtl_test", "rtl_tcp", "multimon-ng", "rtl_433-rtlsdr", "rtl_433", "AIS-catcher", "rtlamr")) {
+        $f = Get-ChildItem $BinDir -Recurse -Filter "$n.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($f) { Write-Host ("  OK   " + $n.PadRight(15) + $f.FullName) } else { Write-Host ("  --   " + $n) }
+    }
+} else {
 & "$AppDir\.venv\Scripts\python.exe" -c @"
 from radiodeck import tools
 for t in tools.status():
     print(('  OK   ' if t['found'] else '  --   ') + t['tool'].ljust(12) + (t['path'] or t['install']))
 "@
+}
 
 Say "Done!"
 Write-Host "IMPORTANT: the SDR must use the WinUSB driver. If rtl_test can't open it, run Zadig"
 Write-Host "(https://zadig.akeo.ie), choose 'Bulk-In, Interface (Interface 0)' and install WinUSB."
-Write-Host "Start RadioDeck from the desktop or Start menu shortcut (or start.bat --demo to test without an SDR)."
+Write-Host "Start RadioDeck from the desktop or Start menu shortcut."

@@ -1,10 +1,9 @@
 @echo off
-REM Start RadioDeck. Extra options: --demo  --lan  --port 5051
+REM Start RadioDeck (script install). Options: --demo  --lan  --server
 cd /d "%~dp0"
-if not exist ".venv\Scripts\python.exe" (
+if not exist ".venv\Scripts\pythonw.exe" (
   echo Not installed yet. Run install\install_windows.bat first.
   pause
   exit /b 1
 )
-".venv\Scripts\python.exe" run.py %*
-pause
+start "" ".venv\Scripts\pythonw.exe" run.py %*

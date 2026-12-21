@@ -5,7 +5,11 @@ import os
 import threading
 from pathlib import Path
 
-APP_DIR = Path(__file__).resolve().parent.parent
+import sys
+
+# In the packaged program (PyInstaller) the app folder is where RadioDeck.exe lives.
+FROZEN = bool(getattr(sys, "frozen", False))
+APP_DIR = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent.parent
 
 
 def _base_dir():
@@ -39,7 +43,9 @@ DEFAULTS = {
     "log_to_disk": False,
     "units": "imperial",
     "nws_enabled": True,           # fetch forecast/alerts from api.weather.gov (US only)
-    "weather_sensor": "",          # sensor key shown on the Weather page ("" = first starred)           # "imperial" (°F, mph, in, inHg) or "metric"          # append decoded events to data/logs/*.jsonl
+    "weather_sensor": "",
+    "close_to_tray": None,         # closing the window keeps RadioDeck running in the tray
+                                   # (None = Windows yes, Linux no, because not every Linux desktop shows tray icons)          # sensor key shown on the Weather page ("" = first starred)           # "imperial" (°F, mph, in, inHg) or "metric"          # append decoded events to data/logs/*.jsonl
     "station_lat": 34.9530,        # map centre (Santa Maria, CA area by default)
     "station_lon": -120.4357,
     "tool_paths": {},              # optional overrides: {"rtl_fm": "C:/sdr/rtl_fm.exe"}

@@ -31,7 +31,7 @@ interface instead of a separate command-line window for each decoder.
 | Antenna | Matched to the band: ~1090 MHz for aircraft, ~162 MHz for AIS/weather, ~144 MHz for APRS, 433 MHz for sensors |
 | Browser | Any current Chrome, Edge or Firefox |
 
-## Features (v1.3.0)
+## Features (v1.4.0)
 
 | Mode | What it does | Decoder it runs |
 |---|---|---|
@@ -74,8 +74,11 @@ Download from the **[Releases page](https://github.com/ImmortalVenm/radiodeck/re
 
 | System | File | How |
 |---|---|---|
-| Windows 10/11 | `RadioDeck-1.3.0-Setup.exe` | Double-click it. No admin rights needed. It adds Start Menu and desktop shortcuts, plus an uninstaller under *Settings → Apps*. During setup, a window installs Python (if missing) and downloads the decoders. |
-| Ubuntu 22.04+ / Debian 12+ / Raspberry Pi OS | `radiodeck_1.3.0_all.deb` | `sudo apt install ./radiodeck_1.3.0_all.deb`, then run `radiodeck` or open it from the app menu. rtl-sdr, multimon-ng, rtl_433 and dump1090 install automatically. |
+| Windows 10/11 | `RadioDeck-<version>-Setup.exe` | Double-click it. No admin rights and **no Python** needed: RadioDeck is a standalone program. It adds Start Menu and desktop shortcuts, plus an uninstaller under *Settings → Apps*. During setup, a window downloads the decoder programs. |
+| Ubuntu 22.04+ / Debian 12+ / Raspberry Pi OS | `radiodeck_<version>_all.deb` | `sudo apt install ./radiodeck_<version>_all.deb`, then open **RadioDeck** from the app menu. rtl-sdr, multimon-ng, rtl_433 and the app-window packages install automatically. |
+
+The installers are built automatically by GitHub Actions (`.github/workflows/build.yml`) on GitHub's own
+Windows and Ubuntu machines, and attached to each release when it's published.
 
 Windows may show **"Windows protected your PC"** because the installer isn't code-signed.
 Click **More info → Run anyway**.
@@ -118,14 +121,24 @@ or reboot, afterwards.**
 
 ## Running
 
+RadioDeck opens in **its own window**, like any other program, with a **tray icon** (by the clock).
+
+- **Close the window:** on Windows, RadioDeck keeps running in the tray, so sensor history and alerts keep
+  recording. Click the tray icon to open it again, or right-click it → **Quit RadioDeck** to stop it.
+  You can change this under *Tools & settings*. On Linux, closing quits by default, because not every
+  Linux desktop shows tray icons.
+- **Start it again** while it's running: the open window comes back. You don't get a second copy.
+
+Options (add them to the shortcut, or after `radiodeck` / `start.sh` / `start.bat`):
+
 ```
-start.bat / ./start.sh            this computer only (http://127.0.0.1:5050)
-start.bat --lan                   allow other devices on your network
-start.bat --demo                  simulated data, no SDR needed
-start.bat --port 5051             different port
+--demo          simulated data, no SDR needed
+--lan           let other devices on your network open it (http://<this PC's IP>:5050)
+--server        no window: just the web server (for a headless PC, e.g. over SSH)
+--port 5051     use a different port
 ```
 
-There is **no login**. Only use `--lan` on a network you trust.
+With `--lan` there is **no login**, so only use it on a network you trust.
 
 ## Tips
 
@@ -170,15 +183,22 @@ radiodeck/devices.py      dongle detection and per-device lock
 radiodeck/tools.py        finds decoder programs (bin/, PATH, ~/go/bin, config overrides)
 radiodeck/static, templates   web UI (plain JS, Leaflet bundled locally)
 install/                Windows and Linux install scripts
-packaging/              Setup.exe (NSIS) and .deb build scripts, app icon
+packaging/              PyInstaller recipe, Setup.exe (NSIS) and .deb build scripts, app icon
+.github/workflows/      automatic installer builds
+radiodeck/desktop.py    app window + tray icon
 tests/                  parser tests:  python tests/test_parsers.py
 ```
 
-Build the installers (on Ubuntu: `sudo apt install nsis`):
+Build the installers yourself (GitHub Actions normally does this):
 
 ```bash
-./packaging/build_windows_installer.sh   # -> dist/RadioDeck-<version>-Setup.exe
-./packaging/build_deb.sh                 # -> dist/radiodeck_<version>_all.deb
+# Ubuntu .deb (on Linux)
+./packaging/build_deb.sh                                  # -> dist/radiodeck_<version>_all.deb
+
+# Windows Setup.exe (on Windows, with Python 3.12 and NSIS installed)
+pip install -r requirements.txt pyinstaller
+pyinstaller packaging/radiodeck.spec --noconfirm          # -> dist/RadioDeck/RadioDeck.exe
+makensis /DVERSION=1.4.0 packaging\windows\radiodeck.nsi  # -> dist/RadioDeck-1.4.0-Setup.exe
 ```
 
 To add a mode, copy `radiodeck/modes/sensors.py`, change `build_commands`, `parse_line`,

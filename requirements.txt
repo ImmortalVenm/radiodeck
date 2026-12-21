@@ -1,1 +1,6 @@
 flask>=2.0,<4
+# Desktop window + tray icon. On Linux use the system packages instead:
+#   sudo apt install python3-webview python3-pystray gir1.2-webkit2-4.1 gir1.2-ayatanaappindicator3-0.1
+pywebview>=5; sys_platform == "win32"
+pystray>=0.19; sys_platform == "win32"
+pillow; sys_platform == "win32"
