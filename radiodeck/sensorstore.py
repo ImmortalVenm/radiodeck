@@ -232,6 +232,44 @@ class SensorStore:
             out.append(avg)
         return out
 
+    def weather_stats(self, key, days=14, now=None):
+        """Daily highs/lows, 30-day records and 'same time yesterday' for one sensor."""
+        now = now or time.time()
+        with self._lock:
+            rows = self._rows(key, now - KEEP_DAYS * 86400)
+        out = {"daily": [], "records": {}, "yesterday": None}
+        if not rows:
+            return out
+        # daily table (newest first)
+        start = _midnight(now)
+        for i in range(days):
+            lo = (datetime.fromtimestamp(start) - timedelta(days=i)).timestamp()
+            hi = (datetime.fromtimestamp(start) - timedelta(days=i - 1)).timestamp()
+            day = [r for r in rows if lo <= r["ts"] < hi]
+            temps = [r["temp_c"] for r in day if r["temp_c"] is not None]
+            hums = [r["humidity"] for r in day if r["humidity"] is not None]
+            if not temps and not hums:
+                continue
+            out["daily"].append({
+                "date": datetime.fromtimestamp(lo).strftime("%a %b %d"),
+                "high_c": max(temps) if temps else None, "low_c": min(temps) if temps else None,
+                "hum_avg": sum(hums) / len(hums) if hums else None, "readings": len(day),
+            })
+        # records over everything stored
+        for col, label in (("temp_c", "temp"), ("humidity", "humidity")):
+            pts = [(r["ts"], r[col]) for r in rows if r[col] is not None]
+            if pts:
+                hi_pt, lo_pt = max(pts, key=lambda p: p[1]), min(pts, key=lambda p: p[1])
+                out["records"][label] = {"high": hi_pt[1], "high_ts": hi_pt[0], "low": lo_pt[1], "low_ts": lo_pt[0]}
+        out["history_days"] = round((now - rows[0]["ts"]) / 86400, 1)
+        # the reading closest to this time yesterday (within 30 minutes)
+        target = now - 86400
+        near = [r for r in rows if abs(r["ts"] - target) <= 1800 and r["temp_c"] is not None]
+        if near:
+            best = min(near, key=lambda r: abs(r["ts"] - target))
+            out["yesterday"] = {"ts": best["ts"], "temp_c": best["temp_c"], "humidity": best["humidity"]}
+        return out
+
     def is_empty(self):
         with self._lock:
             return self._conn().execute("SELECT COUNT(*) FROM readings").fetchone()[0] == 0

@@ -41,6 +41,7 @@ function show(id) {
   if (S.maps[id]) setTimeout(() => S.maps[id].invalidateSize(), 50);
   if (id === "dashboard") renderDashboard();
   if (id === "sensors") loadSensors();
+  if (id === "weather") loadWeather();
   if (id === "space") loadSpace();
   if (id === "tools") loadTools();
   location.hash = id;
@@ -562,6 +563,197 @@ function renderDashboard() {
   }
 }
 
+// ---------- weather page ----------
+const NWR = [
+  ["162.550", "Cuesta Peak KIH-31 (SLO County)"],
+  ["162.400", "KIH-34 (Santa Barbara County)"],
+  ["162.450", "Santa Maria (Spanish)"],
+  ["162.425", ""], ["162.475", ""], ["162.500", ""], ["162.525", ""],
+];
+function buildWeather() {
+  const v = el("section", {}, el("h2", { text: "Weather" }),
+    el("p", { class: "desc", text: "Your own sensor, worked-out values, the National Weather Service forecast and alerts, and NOAA Weather Radio." }),
+    el("div", { id: "wx-alerts" }),
+    el("div", { class: "wxgrid" },
+      el("div", { class: "card", id: "wx-mine" }, "Loading…"),
+      el("div", { class: "card", id: "wx-official" }, "Loading…"),
+      el("div", { class: "card", id: "wx-radio" })),
+    el("div", { class: "card" }, el("h3", { text: "Forecast" }), el("div", { id: "wx-frost" }), el("div", { class: "fcrow", id: "wx-forecast" }, "Loading…")),
+    el("div", { class: "card", id: "wx-history" }),
+    el("div", { class: "form" },
+      el("button", { text: "Refresh", onclick: () => loadWeather(true) }),
+      el("span", { class: "small", id: "wx-source" })));
+  addView("weather", v);
+  buildRadioCard();
+}
+function buildRadioCard() {
+  const c = document.getElementById("wx-radio");
+  c.append(el("h3", { text: "NOAA Weather Radio" }),
+    el("p", { class: "small", text: "Click a channel to open it on the Listen page (then press Listen). The labels come from an older (2008) NWS list for this area, so they aren't verified: try each and keep the clearest." }));
+  const list = el("div", { class: "nwr" });
+  for (const [f, label] of NWR) list.append(el("button", { onclick: () => tuneListen(f) },
+    el("span", { class: "nwrf", text: f }), el("span", { class: "small", text: label || "" })));
+  c.append(list,
+    el("p", { class: "small", style: "margin-top:10px", text: "Want warnings even when the internet is down? The NOAA alerts page decodes the digital alert tones (SAME) these stations send." }),
+    el("button", { text: "Open NOAA alerts", onclick: () => show("noaa") }));
+}
+function tuneListen(freq) {
+  const view = S.views.listen;
+  if (!view) return;
+  const f = view.querySelector("input[name=freq]"); if (f) f.value = freq;
+  const m = view.querySelector("select[name=mod]"); if (m) m.value = "fm";
+  show("listen");
+  document.getElementById("status-listen").textContent = `Tuned to ${freq} MHz NFM. Press Listen to start.`;
+}
+async function loadWeather(force) {
+  loadWeatherLocal();
+  loadWeatherNws(force);
+}
+async function loadWeatherLocal() {
+  const box = document.getElementById("wx-mine"), hist = document.getElementById("wx-history");
+  let d;
+  try { d = await api(`/api/weather/local${S.wxKey ? "?key=" + encodeURIComponent(S.wxKey) : ""}`); }
+  catch (e) { box.textContent = "Could not load: " + e.message; return; }
+  S.info.settings.units = d.units;
+  box.textContent = ""; hist.textContent = "";
+  box.append(el("h3", { text: "Your sensor" }));
+  if (!d.selected) {
+    box.append(el("p", { class: "small", text: "No temperature sensor heard yet. Start the Sensors page with a dongle plugged in, then star your sensor there." }));
+    return;
+  }
+  const s = d.selected, L_ = s.latest, dv = s.derived;
+  S.wxMine = s;
+  if (d.sensors.length > 1) {
+    const sel = el("select", { onchange: e => {
+      S.wxKey = e.target.value;
+      post("/api/settings", { weather_sensor: S.wxKey }).catch(() => {});   // remember the choice
+      loadWeatherLocal();
+    } });
+    for (const o of d.sensors) sel.append(el("option", { value: o.key, text: (o.starred ? "★ " : "") + o.label }));
+    sel.value = s.key;
+    box.append(sel);
+  } else box.append(el("div", { class: "small", text: s.label }));
+  const tr = s.temp_trend_1h;
+  box.append(el("div", { class: "big" }, el("span", { text: U.temp(L_.temp_c) }),
+    el("span", { class: "small", style: "margin-left:8px", text: tr == null ? "" : (Math.abs(tr) < 0.15 ? "→ steady" : (tr > 0 ? "▲ " : "▼ ") + Math.abs(U.tempDelta(tr)).toFixed(1) + "°/hr") })));
+  const rows = [
+    ["Feels like", `${U.temp(dv.feels_like_c)} (${dv.feels_like_why})`],
+    ["Humidity", L_.humidity == null ? "–" : Math.round(L_.humidity) + "%"],
+    ["Dew point", `${U.temp(dv.dew_point_c)}${dv.comfort ? " · " + dv.comfort : ""}`],
+    ["24 h low / high", `${U.temp(s.temp_min_24h)} / ${U.temp(s.temp_max_24h)}`],
+  ];
+  const y = s.stats.yesterday;
+  if (y && L_.temp_c != null) {
+    const diff = U.tempDelta(L_.temp_c - y.temp_c);
+    rows.push(["Vs this time yesterday", Math.abs(diff) < 0.5 ? "about the same" : `${Math.abs(diff).toFixed(1)}° ${diff > 0 ? "warmer" : "cooler"}`]);
+  }
+  if (L_.wind_ms != null) rows.push(["Wind", `${U.speed(L_.wind_ms)} · gust ${U.speed(L_.gust_ms)}`]);
+  if (L_.pressure_hpa != null) rows.push(["Pressure", U.press(L_.pressure_hpa)]);
+  rows.push(["Last heard", ago(s.last_seen) + " ago"]);
+  box.append(kvTable(rows));
+  const badges = el("div", { class: "badges" });
+  for (const f of dv.flags) badges.append(el("span", { class: "badge " + (f.level === "warn" ? "warn" : "ok"), text: f.text }));
+  if (s.battery_ok === 0) badges.append(el("span", { class: "badge bad", text: "sensor battery low" }));
+  box.append(badges);
+  if (S.wxOfficial) renderOfficialDiff();
+
+  // records + daily table
+  const st = s.stats;
+  hist.append(el("h3", { text: `History for ${s.label}` }));
+  const rec = st.records || {};
+  const recRows = [];
+  const day = ts => new Date(ts * 1000).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  if (rec.temp) { recRows.push(["Highest temperature", `${U.temp(rec.temp.high)} · ${day(rec.temp.high_ts)}`]); recRows.push(["Lowest temperature", `${U.temp(rec.temp.low)} · ${day(rec.temp.low_ts)}`]); }
+  if (rec.humidity) recRows.push(["Humidity range", `${Math.round(rec.humidity.low)}% to ${Math.round(rec.humidity.high)}%`]);
+  hist.append(el("div", { class: "small", text: `Records from the ${st.history_days || 0} days of saved history (kept up to 30 days)` }), kvTable(recRows));
+  if (st.daily.length) {
+    const tb = el("tbody");
+    for (const r of st.daily) tb.append(el("tr", {}, el("td", { text: r.date }), el("td", { text: U.temp(r.high_c) }),
+      el("td", { text: U.temp(r.low_c) }), el("td", { text: r.hum_avg == null ? "–" : Math.round(r.hum_avg) + "%" }), el("td", { text: r.readings })));
+    hist.append(el("div", { class: "tablewrap", style: "margin-top:10px;max-height:360px" }, el("table", {},
+      el("thead", {}, el("tr", {}, ...["Day", "High", "Low", "Avg humidity", "Readings"].map(h => el("th", { text: h })))), tb)));
+  }
+}
+function kvTable(rows) {
+  const t = el("div", { class: "kv" });
+  for (const [k, v] of rows) t.append(el("span", { class: "small", text: k }), el("span", { text: v }));
+  return t;
+}
+async function loadWeatherNws(force) {
+  const off = document.getElementById("wx-official"), fc = document.getElementById("wx-forecast"),
+    al = document.getElementById("wx-alerts"), src = document.getElementById("wx-source"), fr = document.getElementById("wx-frost");
+  let d;
+  try { d = await api(`/api/weather/nws${force ? "?refresh=1" : ""}`); }
+  catch (e) { off.textContent = "Could not load: " + e.message; return; }
+  off.textContent = ""; fc.textContent = ""; al.textContent = ""; fr.textContent = "";
+  if (d.disabled) {
+    off.append(el("h3", { text: "Official conditions" }), el("p", { class: "small", text: "National Weather Service data is turned off under Tools & settings." }));
+    fc.textContent = "Turned off.";
+    src.textContent = "";
+    return;
+  }
+  for (const e of d.errors || []) al.append(el("div", { class: "warnbox", text: e }));
+  for (const a of d.alerts || []) {
+    const card = el("details", { class: "alertbox" },
+      el("summary", { text: `⚠ ${a.event}${a.expires ? " · until " + new Date(a.expires).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : ""}` }),
+      el("div", { class: "small", text: a.headline || "" }),
+      el("div", { class: "msg", style: "margin-top:6px", text: a.description }),
+      a.instruction ? el("div", { class: "msg", style: "margin-top:6px", text: "What to do: " + a.instruction }) : null);
+    al.append(card);
+  }
+  if (!(d.alerts || []).length && !(d.errors || []).length)
+    al.append(el("div", { class: "okbox", text: `No active NWS alerts for ${d.place || "your location"}.` }));
+  loadSameAlerts(al);
+
+  const o = d.observation;
+  off.append(el("h3", { text: "Official conditions" }));
+  if (o) {
+    S.wxOfficial = o;
+    off.append(el("div", { class: "small", text: `${o.station_name} (${o.station})` }),
+      el("div", { class: "big" }, el("span", { text: U.temp(o.temp_c) }), el("span", { class: "small", style: "margin-left:8px", text: o.text })));
+    off.append(kvTable([
+      ["Humidity", o.humidity == null ? "–" : Math.round(o.humidity) + "%"],
+      ["Dew point", U.temp(o.dew_point_c)],
+      ["Wind", o.wind_ms == null ? "–" : `${U.speed(o.wind_ms)}${o.wind_dir != null ? " from " + COMPASS[Math.round(o.wind_dir / 22.5) % 16] : ""}${o.gust_ms ? " · gust " + U.speed(o.gust_ms) : ""}`],
+      ["Pressure", U.press(o.pressure_hpa)],
+      ["Visibility", o.visibility_m == null ? "–" : (U.imperial() ? (o.visibility_m / 1609.34).toFixed(1) + " mi" : (o.visibility_m / 1000).toFixed(1) + " km")],
+      ["Observed", o.time ? new Date(o.time).toLocaleString([], { hour: "numeric", minute: "2-digit" }) : "–"],
+    ]), el("div", { id: "wx-diff", class: "small", style: "margin-top:6px" }));
+    renderOfficialDiff();
+  } else off.append(el("p", { class: "small", text: "No observation available." }));
+
+  for (const p of d.forecast || []) {
+    fc.append(el("div", { class: "fc" + (p.is_day ? "" : " night"), title: p.detail },
+      el("div", { class: "fcname", text: p.name }),
+      el("div", { class: "fctemp", text: U.temp(p.temp_c).replace(".0", "") }),
+      el("div", { class: "small", text: p.short }),
+      el("div", { class: "small", text: p.wind }),
+      el("div", { class: "small", text: p.pop != null ? `Rain ${p.pop}%` : "" })));
+  }
+  if (!(d.forecast || []).length) fc.textContent = "No forecast available.";
+  if ((d.frost || []).length) fr.append(el("div", { class: "warnbox", text: "Frost possible: forecast lows of " +
+    d.frost.map(f => `${U.temp(f.low_c).replace(".0", "")} ${f.name}`).join(", ") + "." }));
+  src.textContent = `Source: ${d.source}${d.office ? ", office " + d.office : ""} · updated ${new Date(d.fetched * 1000).toLocaleTimeString()}`;
+}
+function renderOfficialDiff() {
+  const box = document.getElementById("wx-diff");
+  const mine = S.wxMine, o = S.wxOfficial;
+  if (!box || !mine || !o || mine.latest.temp_c == null || o.temp_c == null) return;
+  const d = U.tempDelta(mine.latest.temp_c - o.temp_c);
+  box.textContent = `Your sensor reads ${Math.abs(d).toFixed(1)}° ${d >= 0 ? "warmer" : "cooler"} than the official station.`;
+}
+async function loadSameAlerts(al) {
+  let rec = [];
+  try { rec = await api("/api/modes/noaa/recent?limit=50"); } catch { return; }
+  // only alerts that are still in force, newest first, one line per event type
+  const now = Date.now(), seen = new Set();
+  const real = rec.filter(r => !r.data.is_test && r.data.expires && Date.parse(r.data.expires) > now).reverse()
+    .filter(r => !seen.has(r.data.event) && seen.add(r.data.event)).slice(0, 3);
+  for (const r of real) al.append(el("div", { class: "warnbox", text: `📻 Weather radio alert: ${r.data.event} for ${r.data.areas} (until ${r.data.expires_local})` }));
+}
+setInterval(() => { if (S.current === "weather") loadWeatherLocal(); }, 60000);
+setInterval(() => { if (S.current === "weather") loadWeatherNws(); }, 300000);
+
 // ---------- space weather ----------
 function buildSpace() {
   addView("space", el("section", {}, el("h2", { text: "Space weather / HF propagation" }),
@@ -610,6 +802,9 @@ function buildTools() {
   const unitSel = el("select", { name: "units" }, el("option", { value: "imperial", text: "US (°F, mph, in, inHg)" }), el("option", { value: "metric", text: "Metric (°C, km/h, mm, hPa)" }));
   unitSel.value = st.units || "imperial";
   form.append(el("label", {}, "Units", unitSel));
+  const nwsChk = el("input", { type: "checkbox", name: "nws_enabled" });
+  nwsChk.checked = st.nws_enabled !== false;
+  form.append(el("label", {}, "Use NWS forecast and alerts (internet)", nwsChk));
   const logChk = el("input", { type: "checkbox", name: "log_to_disk" });
   logChk.checked = st.log_to_disk;
   form.append(el("label", {}, "Save decodes to data/logs", logChk));
@@ -670,6 +865,7 @@ async function boot() {
     for (const msg of await api(`/api/modes/${m.name}/recent?limit=200`)) addEvent(m.name, msg, false);
   }
   document.getElementById("nav").append(el("div", { class: "sep" }));
+  addNav("weather", "Weather"); buildWeather();
   addNav("space", "Space weather"); buildSpace();
   addNav("tools", "Tools & settings"); buildTools();
   connect();

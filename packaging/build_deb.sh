@@ -57,7 +57,8 @@ Priority: optional
 Architecture: all
 Installed-Size: ${SIZE}
 Depends: python3 (>= 3.9), python3-flask (>= 2.0), rtl-sdr, multimon-ng
-Recommends: rtl-433, dump1090-mutability
+Recommends: rtl-433
+Suggests: dump1090-mutability
 Maintainer: James Trotter <149183185+ImmortalVenm@users.noreply.github.com>
 Homepage: https://github.com/ImmortalVenm/radiodeck
 Description: Browser-based SDR signal monitor for RTL-SDR dongles

@@ -37,7 +37,9 @@ DEFAULTS = {
     "default_gain": "auto",       # "auto" or a dB number such as 40
     "default_ppm": 0,
     "log_to_disk": False,
-    "units": "imperial",           # "imperial" (°F, mph, in, inHg) or "metric"          # append decoded events to data/logs/*.jsonl
+    "units": "imperial",
+    "nws_enabled": True,           # fetch forecast/alerts from api.weather.gov (US only)
+    "weather_sensor": "",          # sensor key shown on the Weather page ("" = first starred)           # "imperial" (°F, mph, in, inHg) or "metric"          # append decoded events to data/logs/*.jsonl
     "station_lat": 34.9530,        # map centre (Santa Maria, CA area by default)
     "station_lon": -120.4357,
     "tool_paths": {},              # optional overrides: {"rtl_fm": "C:/sdr/rtl_fm.exe"}

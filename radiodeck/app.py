@@ -6,7 +6,7 @@ import queue
 
 from flask import Flask, Response, jsonify, render_template, request, stream_with_context
 
-from . import APP_NAME, __version__, config, devices, sensorstore, spaceweather, tools
+from . import APP_NAME, __version__, config, devices, sensorstore, spaceweather, tools, weather
 from .events import bus
 from .modes import MODES
 
@@ -152,8 +152,9 @@ def settings():
                     data[k] = float(data[k])
             if "port" in data:
                 data["port"] = int(data["port"])
-            if "log_to_disk" in data:
-                data["log_to_disk"] = bool(data["log_to_disk"])
+            for k in ("log_to_disk", "nws_enabled"):
+                if k in data:
+                    data[k] = bool(data[k])
             if "units" in data and data["units"] not in ("imperial", "metric"):
                 return _err("Units must be imperial or metric")
         except (TypeError, ValueError):
@@ -188,6 +189,40 @@ def sensors_meta():
     if not store.set_meta(key, name=data.get("name"), starred=data.get("starred")):
         return _err("Unknown sensor", 404)
     return jsonify({"ok": True})
+
+
+@app.get("/api/weather/local")
+def weather_local():
+    store = sensorstore.get(app.config["DEMO"])
+    sensors = [s for s in store.summary() if s["latest"]["temp_c"] is not None]
+    choice = request.args.get("key") or config.get("weather_sensor")
+    pick = next((s for s in sensors if s["key"] == choice), None) or \
+        next((s for s in sensors if s["starred"]), None) or (sensors[0] if sensors else None)
+    out = {"sensors": [{"key": s["key"], "label": s["name"] or f"{s['model']} ch {s['channel']} id {s['id']}",
+                        "starred": s["starred"]} for s in sensors],
+           "units": config.get("units"), "selected": None}
+    if pick:
+        lt = pick["latest"]
+        out["selected"] = {
+            "key": pick["key"], "label": pick["name"] or pick["model"], "model": pick["model"],
+            "last_seen": pick["last_seen"], "latest": lt, "battery_ok": pick["battery_ok"],
+            "temp_min_24h": pick["temp_min_24h"], "temp_max_24h": pick["temp_max_24h"],
+            "temp_trend_1h": pick["temp_trend_1h"],
+            "derived": weather.derive(lt["temp_c"], lt["humidity"], lt["wind_ms"]),
+            "stats": store.weather_stats(pick["key"]),
+        }
+    return jsonify(out)
+
+
+@app.get("/api/weather/nws")
+def weather_nws():
+    if not config.get("nws_enabled"):
+        return jsonify({"disabled": True})
+    if request.args.get("refresh") == "1":
+        weather.nws.clear()
+    data = weather.nws.summary(config.get("station_lat"), config.get("station_lon"))
+    data["frost"] = weather.frost_outlook(data.get("forecast"))
+    return jsonify(data)
 
 
 @app.get("/api/spaceweather")

@@ -109,3 +109,21 @@ tr.selected td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .split { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); }
 .split-right td, .split-right th { white-space: nowrap; padding: 5px 7px; font-size: 12.5px; }
 .split-right .tablewrap { overflow: auto; }
+
+/* ---- 1.3.0: weather page ---- */
+.wxgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.wxgrid .card { margin-bottom: 0; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin-top: 8px; font-size: 14px; }
+.fcrow { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+.fc { min-width: 120px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.fc.night { background: #111823; }
+.fcname { font-weight: 700; font-size: 13px; }
+.fctemp { font-size: 22px; font-weight: 700; margin: 2px 0; }
+.alertbox { background: #3a1416; border: 1px solid var(--bad); border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; }
+.alertbox summary { color: #ffb3ad; font-weight: 700; margin: 0; }
+.okbox { background: #12261a; border: 1px solid #2c5a3a; color: #7ee2a0; padding: 8px 12px; border-radius: 6px; margin-bottom: 12px; }
+.nwr { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.nwr button { display: flex; flex-direction: column; align-items: flex-start; text-align: left; }
+.nwrf { font-weight: 700; }
+#wx-mine select { margin-bottom: 4px; }
+.alertbox .msg { white-space: pre-wrap; font-size: 13px; }

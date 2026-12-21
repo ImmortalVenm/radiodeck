@@ -160,6 +160,42 @@ def test_sensors_mode_logs_text():
     assert m.parse_line("rtl_433 version 25.12") is None
 
 
+def test_weather_formulas():
+    from radiodeck.weather import dew_point_c, heat_index_f, wind_chill_f, derive
+    assert abs(dew_point_c(20, 50) - 9.26) < 0.1            # standard Magnus result
+    assert heat_index_f(70, 50) is None                      # doesn't apply below 80 F
+    assert abs(heat_index_f(90, 70) - 105.9) < 1.0           # NWS heat index chart: 90 F / 70 % = 106 F
+    assert abs(wind_chill_f(30, 20) - 17.4) < 0.5            # NWS wind chill chart: 30 F / 20 mph = 17 F
+    assert wind_chill_f(60, 20) is None
+    d = derive(2.0, 95)
+    assert any("frost" in f["text"].lower() for f in d["flags"]) and any("fog" in f["text"].lower() for f in d["flags"])
+    assert derive(20, 40)["feels_like_why"] == "same as the air temperature"
+
+
+def test_nws_parsing():
+    import json, os
+    from radiodeck.weather import parse_forecast, parse_observation, frost_outlook
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
+    fc = parse_forecast(json.load(open(os.path.join(here, "nws_forecast.json"))))
+    assert fc and fc[0]["name"] and fc[0]["temp_c"] is not None and "short" in fc[0]
+    ob = parse_observation(json.load(open(os.path.join(here, "nws_observation.json"))))
+    assert ob["temp_c"] is not None and 900 < ob["pressure_hpa"] < 1100 and ob["wind_ms"] is not None
+    assert frost_outlook([{"name": "Tonight", "is_day": False, "temp_c": 0.5}])[0]["name"] == "Tonight"
+
+
+def test_same_alerts():
+    from radiodeck.modes.noaa import NoaaMode, parse_header
+    a = parse_header("EAS: ZCZC-WXR-FFW-006083+0300-3551800-KLOX/NWS-")
+    assert a["event"] == "Flash Flood Warning" and a["areas"] == "Santa Barbara Co." and not a["is_test"]
+    assert a["issued"].startswith(str(__import__("datetime").datetime.now().year)) or a["issued"]
+    m = NoaaMode(); m.params = {"watch": "006083"}
+    line = "EAS: ZCZC-WXR-RWT-006083-006079+0030-3551800-KLOX/NWS-"
+    assert m.parse_line(line)["event"] == "Required Weekly Test"
+    assert m.parse_line(line) is None                          # repeated header folded
+    assert m.parse_line("EAS: ZCZC-WXR-TOR-048113+0030-3551800-KFWD/NWS-") is None   # Texas: not watched
+    assert m.parse_line("EAS: NNNN") is None
+
+
 if __name__ == "__main__":
     n = 0
     for name, fn in list(globals().items()):

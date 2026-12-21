@@ -31,7 +31,7 @@ interface instead of a separate command-line window for each decoder.
 | Antenna | Matched to the band: ~1090 MHz for aircraft, ~162 MHz for AIS/weather, ~144 MHz for APRS, 433 MHz for sensors |
 | Browser | Any current Chrome, Edge or Firefox |
 
-## Features (v1.2.0)
+## Features (v1.3.0)
 
 | Mode | What it does | Decoder it runs |
 |---|---|---|
@@ -42,7 +42,9 @@ interface instead of a separate command-line window for each decoder.
 | ACARS | Aircraft VHF text messages, up to 8 channels | `acarsdec` |
 | APRS | Ham packet positions on a map (plain, compressed and Mic-E) | `rtl_fm` → `multimon-ng` |
 | Meters | ERT SCM/SCM+/IDM/R900 utility meter broadcasts | `rtl_tcp` → `rtlamr` |
+| NOAA alerts | Decodes the digital SAME alert headers (warnings, watches, weekly tests) on NOAA Weather Radio, filtered to your counties. Works without internet | `rtl_fm` → `multimon-ng` |
 | Listen | Tune and hear audio in the browser: NFM, WFM, AM, USB, LSB | `rtl_fm` |
+| Weather | Your sensor with dew point, "feels like", comfort, frost and fog hints, vs yesterday, 30-day records and a daily high/low table. Next to it: the official National Weather Service conditions, forecast and alerts, plus one-click NOAA Weather Radio channels | your sensor + api.weather.gov |
 | Space weather | Kp index, NOAA R/S/G scales, 10.7 cm flux for HF propagation | NOAA SWPC (internet) |
 
 Also included:
@@ -53,6 +55,10 @@ Also included:
 - `--lan` to open it from a phone, iPad or another PC on your network
 
 ## Screenshots
+
+| Weather | |
+|---|---|
+| ![Weather](docs/screenshots/weather.png) | |
 
 | Aircraft | Pager |
 |---|---|
@@ -68,8 +74,8 @@ Download from the **[Releases page](https://github.com/ImmortalVenm/radiodeck/re
 
 | System | File | How |
 |---|---|---|
-| Windows 10/11 | `RadioDeck-1.2.0-Setup.exe` | Double-click it. No admin rights needed. It adds Start Menu and desktop shortcuts, plus an uninstaller under *Settings → Apps*. During setup, a window installs Python (if missing) and downloads the decoders. |
-| Ubuntu 22.04+ / Debian 12+ / Raspberry Pi OS | `radiodeck_1.2.0_all.deb` | `sudo apt install ./radiodeck_1.2.0_all.deb`, then run `radiodeck` or open it from the app menu. rtl-sdr, multimon-ng, rtl_433 and dump1090 install automatically. |
+| Windows 10/11 | `RadioDeck-1.3.0-Setup.exe` | Double-click it. No admin rights needed. It adds Start Menu and desktop shortcuts, plus an uninstaller under *Settings → Apps*. During setup, a window installs Python (if missing) and downloads the decoders. |
+| Ubuntu 22.04+ / Debian 12+ / Raspberry Pi OS | `radiodeck_1.3.0_all.deb` | `sudo apt install ./radiodeck_1.3.0_all.deb`, then run `radiodeck` or open it from the app menu. rtl-sdr, multimon-ng, rtl_433 and dump1090 install automatically. |
 
 Windows may show **"Windows protected your PC"** because the installer isn't code-signed.
 Click **More info → Run anyway**.
@@ -134,6 +140,8 @@ There is **no login**. Only use `--lan` on a network you trust.
 - **Your sensors:** on the Sensors page, click ☆ on your own sensors and click a name to rename it.
   Once one is starred, everything else (neighbours' thermometers, passing cars' tyre sensors) is folded away.
   AcuRite tower sensors show the A/B/C switch letter as "ch".
+- **Weather page:** the forecast, alerts and official conditions come from the National Weather Service (US only, internet needed) for the station location set under *Tools & settings*. You can turn that off there.
+- **NOAA alerts:** SAME county codes look like `006083` (Santa Barbara County) and `006079` (San Luis Obispo County). This is a hobby decoder, so don't rely on it for your safety.
 - **Units:** US (°F, mph, in, inHg) or metric, under *Tools & settings*. Sensor history is kept for 30 days in `data/sensors.db`.
 - **ACARS:** acarsdec forks use different command-line options. If yours isn't the
   TLeconte 3.x version, edit the *ACARS command template* setting. Placeholders:
