@@ -117,6 +117,17 @@ def _icon_image():
     return Image.new("RGBA", (64, 64), (54, 194, 255, 255))
 
 
+def _window_icon_path():
+    """Window icon file: Windows needs a real .ico (a PNG crashes its icon loader), Linux uses the PNG."""
+    name = "radiodeck.ico" if sys.platform.startswith("win") else "radiodeck.png"
+    meipass = getattr(sys, "_MEIPASS", "")
+    for folder in (config.APP_DIR / "packaging" / "icons", os.path.join(meipass, "packaging", "icons")):
+        p = os.path.join(str(folder), name)
+        if os.path.exists(p):
+            return p
+    return None
+
+
 def _close_to_tray():
     v = config.get("close_to_tray")
     return (sys.platform.startswith("win")) if v is None else bool(v)
@@ -202,8 +213,10 @@ class Desktop:
         log.info("Starting the tray icon")
         self.tray = self.make_tray()
         log.info("Tray icon %s", "running" if self.tray else "not available")
-        icon = str(config.APP_DIR / "packaging" / "icons" / "radiodeck.png")
-        kwargs = {"icon": icon} if os.path.exists(icon) and not sys.platform.startswith("win") else {}
+        kwargs = {}
+        icon = _window_icon_path()
+        if icon:
+            kwargs["icon"] = icon
         log.info("Opening the window")
         webview.start(debug=bool(os.environ.get("RADIODECK_DEBUG")), **kwargs)
         log.info("Window loop ended")

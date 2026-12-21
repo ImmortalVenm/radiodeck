@@ -55,9 +55,10 @@ jobs:
           $page = Invoke-WebRequest http://127.0.0.1:5099/ -UseBasicParsing
           if ($page.StatusCode -ne 200) { throw "Main page failed" }
           Stop-Process -Id $p.Id -Force
-      - name: Window mode test (diagnostic)
-        continue-on-error: true
+      - name: Window mode test (same folder layout as a real install)
         run: |
+          New-Item -ItemType Directory -Force dist\RadioDeck\packaging | Out-Null
+          Copy-Item packaging\icons dist\RadioDeck\packaging\icons -Recurse -Force
           $env:RADIODECK_HOME = "$env:RUNNER_TEMP\rd-win"
           $p = Start-Process -FilePath dist\RadioDeck\RadioDeck.exe -ArgumentList "--demo" -PassThru
           Start-Sleep -Seconds 25
