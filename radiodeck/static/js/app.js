@@ -56,7 +56,7 @@ function addView(id, node) {
 function deviceSelect(def) {
   const sel = el("select", { name: "device" });
   const list = S.devices.length ? S.devices : [{ index: 0, name: "(no SDR plugged into this PC)" }];
-  for (const d of list) sel.append(el("option", { value: d.index, text: `#${d.index} ${d.name}${d.serial ? " SN " + d.serial : ""}` }));
+  for (const d of list) sel.append(el("option", { value: d.index, text: `#${d.index} ${d.name}${d.serial ? " SN " + d.serial : ""}${d.in_use_by ? " (in use by " + d.in_use_by + ")" : ""}` }));
   sel.value = def;
   return sel;
 }
@@ -82,7 +82,7 @@ function applyShowIf(form) {
   const vals = formValues(form);
   form.querySelectorAll("label").forEach(l => {
     if (!l._showIf) return;
-    const ok = Object.entries(l._showIf).every(([k, v]) => vals[k] === v);
+    const ok = Object.entries(l._showIf).every(([k, v]) => v === "__hop__" ? String(vals[k] || "").includes("(hop)") : vals[k] === v);
     l.classList.toggle("hidden", !ok);
   });
 }
@@ -314,12 +314,31 @@ const COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "
 const OFFLINE_SECS = 15 * 60;
 S.sensorRange = {};   // key -> hours shown in chart
 
+const BAND_COLORS = { "315": "#f0883e", "345": "#c678dd", "433.92": "#36c2ff", "868": "#3fb950", "915": "#e3b341" };
+const bandColor = b => BAND_COLORS[b] || "#8b96a5";
+S.bandFilter = null;
+S.showOld = false;
+const OLD_SECS = 24 * 3600;
+
 function buildSensorDashboard(v) {
-  const bar = el("div", { class: "form", style: "margin:4px 0 10px" },
+  const oldChk = el("input", { type: "checkbox", onchange: e => { S.showOld = e.target.checked; loadSensors(); } });
+  const bar = el("div", { class: "form sbar" },
+    el("button", { text: "Clear list", title: "Empty the All decodes table", onclick: async () => {
+      await post("/api/modes/sensors/clear"); clearRows("sensors"); loadSensors(); } }),
+    el("button", { text: "Forget other sensors", title: "Delete every sensor you haven't starred, and its history", onclick: async () => {
+      if (!window.confirm("Forget every sensor you haven't starred (neighbours, car tyre sensors…) and its history? Starred sensors are kept.")) return;
+      try { const r = await post("/api/sensors/forget_others"); alertBox(`Forgot ${r.forgotten} sensor${r.forgotten === 1 ? "" : "s"}.`); }
+      catch (e) { alertBox(e.message); }
+      loadSensors(); } }),
+    el("label", { class: "inline" }, oldChk, "Show sensors not heard for 24 h"),
     el("span", { class: "small", id: "sensor-hint", text: "" }));
-  v.append(bar, el("div", { class: "sgrid", id: "sensor-cards" }),
+  const main = el("div", { class: "smain" }, bar, el("div", { class: "small", id: "sensor-msg", style: "margin:-4px 0 8px;color:var(--ok)" }), el("div", { class: "sgrid", id: "sensor-cards" }),
     el("details", { id: "sensor-others", class: "hidden" }, el("summary", { id: "sensor-others-sum" }),
       el("div", { id: "sensor-others-list" })));
+  const legend = el("aside", { class: "slegend card" }, el("h3", { text: "Frequencies" }),
+    el("div", { class: "small", text: "Click a band to show only its sensors." }),
+    el("div", { id: "sensor-legend" }));
+  v.append(el("div", { class: "swrap" }, main, legend));
 }
 let sensorTimer = null;
 function scheduleSensorRefresh(delay = 1500) {
@@ -331,14 +350,22 @@ async function loadSensors() {
   let data;
   try { data = await api("/api/sensors"); } catch { return; }
   S.info.settings.units = data.units;
-  const list = data.sensors;
+  const now = Date.now() / 1000;
+  const all = data.sensors;
+  const recent = all.filter(s => S.showOld || s.starred || now - s.last_seen < OLD_SECS);
+  const hiddenOld = all.length - recent.length;
+  const list = S.bandFilter ? recent.filter(s => s.band === S.bandFilter) : recent;
+  renderLegend(data, recent);
   const starred = list.filter(s => s.starred);
   const cards = document.getElementById("sensor-cards");
   const shown = starred.length ? starred : list;
   const others = starred.length ? list.filter(s => !s.starred) : [];
-  document.getElementById("sensor-hint").textContent = !list.length
-    ? "No sensors heard yet. Press Start and give it a few minutes."
-    : (starred.length ? "Showing your starred sensors." : "Tip: click ☆ on your own sensors to keep them on top and hide the neighbours'.");
+  const parts = [];
+  if (!all.length) parts.push("No sensors heard yet. Press Start and give it a few minutes.");
+  else if (!starred.length) parts.push("Tip: click ☆ on your own sensors to keep them on top and fold the neighbours' away.");
+  if (S.bandFilter) parts.push(`Showing ${S.bandFilter} MHz only.`);
+  if (hiddenOld) parts.push(`${hiddenOld} not heard for 24 h hidden.`);
+  document.getElementById("sensor-hint").textContent = parts.join(" ");
   cards.textContent = "";
   for (const s of shown) cards.append(sensorCard(s));
   const od = document.getElementById("sensor-others");
@@ -348,15 +375,51 @@ async function loadSensors() {
   for (const s of others) {
     ol.append(el("div", { class: "orow" },
       el("button", { class: "star", text: "☆", title: "Star this sensor", onclick: () => setSensorMeta(s.key, { starred: true }) }),
+      bandTag(s.band),
       el("span", { text: `${s.name || s.model}  · ch ${s.channel || "-"} · id ${s.id}` }),
       el("span", { class: "small", text: `${U.temp(s.latest.temp_c)}${s.latest.humidity != null ? " · " + Math.round(s.latest.humidity) + "%" : ""} · ${ago(s.last_seen)} ago` })));
   }
+}
+function bandTag(band) {
+  if (!band) return el("span", {});
+  return el("span", { class: "btag", style: `border-color:${bandColor(band)};color:${bandColor(band)}`, text: band + " MHz" });
+}
+function renderLegend(data, sensors) {
+  const box = document.getElementById("sensor-legend");
+  if (!box) return;
+  box.textContent = "";
+  const st = data.status || {};
+  const counts = {};
+  for (const s of sensors) counts[s.band || "?"] = (counts[s.band || "?"] || 0) + 1;
+  const rows = data.bands.map(b => b.band);
+  for (const b of Object.keys(counts)) if (!rows.includes(b) && b !== "?") rows.push(b);
+  for (const b of rows) {
+    const info = data.bands.find(x => x.band === b);
+    const listening = st.running && st.tuned === b;
+    const inHop = st.running && (st.bands || []).includes(b) && !listening;
+    const row = el("div", { class: "lrow" + (S.bandFilter === b ? " on" : "") + (counts[b] ? "" : " empty"),
+      onclick: () => { S.bandFilter = S.bandFilter === b ? null : b; loadSensors(); } },
+      el("span", { class: "ldot", style: `background:${bandColor(b)}` }),
+      el("div", { class: "ltext" },
+        el("div", {}, el("b", { text: b + " MHz" }), el("span", { class: "lcount", text: String(counts[b] || 0) })),
+        el("div", { class: "small", text: info ? info.about : "Other frequency" }),
+        listening ? el("div", { class: "llisten", text: "● listening now" }) : null,
+        inHop ? el("div", { class: "small", text: "○ in the hop rotation" }) : null));
+    box.append(row);
+  }
+  if (S.bandFilter) box.append(el("button", { text: "Show all bands", style: "margin-top:8px", onclick: () => { S.bandFilter = null; loadSensors(); } }));
+  if (!st.running) box.append(el("div", { class: "small", style: "margin-top:8px", text: "Sensors is stopped: press Start to listen." }));
 }
 async function setSensorMeta(key, meta) {
   try { await post("/api/sensors/meta", Object.assign({ key }, meta)); } catch (e) { alertBox(e.message); }
   loadSensors();
 }
-function alertBox(msg) { const h = document.getElementById("sensor-hint"); if (h) h.textContent = "⚠ " + msg; }
+function alertBox(msg) {
+  const h = document.getElementById("sensor-msg");
+  if (!h) return;
+  h.textContent = msg;
+  clearTimeout(alertBox.t); alertBox.t = setTimeout(() => { h.textContent = ""; }, 8000);
+}
 
 function sensorCard(s) {
   const L_ = s.latest;
@@ -375,7 +438,7 @@ function sensorCard(s) {
       title: s.starred ? "Unstar" : "Star", onclick: () => setSensorMeta(s.key, { starred: !s.starred }) }),
     nameEl,
     el("span", { class: "small", style: "margin-left:auto", text: `${ago(s.last_seen)} ago` })));
-  card.append(el("div", { class: "small", text: `${s.model} · ch ${s.channel || "-"} · id ${s.id}` }));
+  card.append(el("div", { class: "small smeta" }, bandTag(s.band), el("span", { text: `${s.model} · ch ${s.channel || "-"} · id ${s.id}` })));
   const badges = el("div", { class: "badges" });
   if (offline) badges.append(el("span", { class: "badge bad", text: "not heard for " + ago(s.last_seen) }));
   if (s.battery_ok === 0) badges.append(el("span", { class: "badge bad", text: "battery low" }));
@@ -845,7 +908,7 @@ function connect() {
   es.onmessage = ev => {
     const msg = JSON.parse(ev.data);
     if (msg.kind === "event") { addEvent(msg.mode, msg); if (msg.mode === "sensors" && S.current === "sensors") scheduleSensorRefresh(); }
-    else if (msg.kind === "status") updateStatus(msg.mode, msg.data);
+    else if (msg.kind === "status") { updateStatus(msg.mode, msg.data); if (msg.mode === "sensors" && S.current === "sensors") scheduleSensorRefresh(300); }
     else if (msg.kind === "log") {
       const lg = document.getElementById(`log-${msg.mode}`);
       if (lg) { lg.append(msg.data + "\n"); if (lg.childNodes.length > 300) lg.firstChild.remove(); lg.scrollTop = lg.scrollHeight; }

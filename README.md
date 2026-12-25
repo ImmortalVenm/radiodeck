@@ -31,7 +31,7 @@ interface instead of a separate command-line window for each decoder.
 | Antenna | Matched to the band: ~1090 MHz for aircraft, ~162 MHz for AIS/weather, ~144 MHz for APRS, 433 MHz for sensors |
 | Browser | Any current Chrome, Edge or Firefox |
 
-## Features (v1.4.0)
+## Features (v1.5.0)
 
 | Mode | What it does | Decoder it runs |
 |---|---|---|
@@ -151,6 +151,13 @@ With `--lan` there is **no login**, so only use it on a network you trust.
   The other PC must run dump1090 with `--net`.
 - **Map centre:** set your station latitude/longitude under *Tools & settings*.
 - **Your sensors:** on the Sensors page, click ☆ on your own sensors and click a name to rename it.
+  **Forget other sensors** deletes everything you haven't starred, **Clear list** empties the raw table, and
+  sensors not heard for 24 hours are hidden by themselves. The **Frequencies** panel on the right shows
+  how many sensors were heard on each band; click a band to see only its sensors.
+- **Two bands with one dongle:** pick a "(hop)" frequency such as `433.92 + 315 (hop)` and rtl_433 switches
+  between them (every 30 s by default). It only hears one band at a time, so some messages are missed.
+- **Utility meters:** many electric smart meters (for example PG&E's Silver Spring Networks meters) and
+  encrypted gas meters can't be read by radio. Water meters (R900) and older ERT meters often can.
   Once one is starred, everything else (neighbours' thermometers, passing cars' tyre sensors) is folded away.
   AcuRite tower sensors show the A/B/C switch letter as "ch".
 - **Weather page:** the forecast, alerts and official conditions come from the National Weather Service (US only, internet needed) for the station location set under *Tools & settings*. You can turn that off there.

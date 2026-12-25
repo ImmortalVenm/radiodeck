@@ -44,6 +44,29 @@ def int_value(v, default, lo, hi, label):
     return n
 
 
+# Plain-English explanations for the usual "can't open the dongle" messages
+_DONGLE_ERRORS = [
+    (("usb_open error -3", "LIBUSB_ERROR_ACCESS", "usb_open error -12"),
+     "Windows/Linux won't let RadioDeck open the dongle. Unplug it and plug it back in, close other SDR "
+     "programs (SDR#, SDR++, Skywave SDR), and on Windows make sure it uses the WinUSB driver (Zadig)."),
+    (("usb_claim_interface error -6", "LIBUSB_ERROR_BUSY", "Device or resource busy"),
+     "The dongle is busy: another program or another RadioDeck page is using it. Stop that first."),
+    (("No supported devices found", "No matching devices found", "no rtlsdr devices"),
+     "No dongle found. Check it's plugged in, then press Re-scan devices on the Dashboard."),
+    (("Failed to open rtlsdr device", "Failed to open device", "usb_open error"),
+     "Couldn't open the dongle. Unplug it and plug it back in, and close other SDR programs. "
+     "On Windows it needs the WinUSB driver (Zadig)."),
+]
+
+
+def dongle_hint(lines):
+    text = " ".join(lines)
+    for needles, msg in _DONGLE_ERRORS:
+        if any(n.lower() in text.lower() for n in needles):
+            return msg
+    return ""
+
+
 DEVICE_FIELD = {"name": "device", "label": "SDR device #", "type": "number", "default": 0}
 GAIN_FIELD = {"name": "gain", "label": "Gain (dB or auto)", "type": "text", "default": "auto"}
 PPM_FIELD = {"name": "ppm", "label": "PPM correction", "type": "number", "default": 0}
@@ -156,7 +179,8 @@ class Mode:
         """Hook for subclasses (extra threads, sockets)."""
 
     def _on_exit(self, last_lines):
-        self.last_error = "Decoder stopped unexpectedly. " + " / ".join(last_lines)
+        hint = dongle_hint(last_lines)
+        self.last_error = (hint + " Details: " if hint else "Decoder stopped unexpectedly. ") + " / ".join(last_lines)
         self.running = False
         self._cleanup()
         if self.uses_sdr and self.device is not None:

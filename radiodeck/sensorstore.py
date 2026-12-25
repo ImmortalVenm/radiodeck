@@ -59,6 +59,28 @@ def sensor_key(d):
     return f"{d.get('model', '?')}|{d.get('id', '')}|{d.get('channel', '')}"
 
 
+# Common ISM bands for rtl_433 devices (MHz) and what usually lives there (US unless noted)
+BANDS = [
+    ("315", 315.0, "Car key fobs, US tyre sensors"),
+    ("345", 345.0, "Home security sensors (doors, windows, motion)"),
+    ("433.92", 433.92, "Weather sensors, thermometers, doorbells"),
+    ("868", 868.3, "European devices"),
+    ("915", 915.0, "Weather stations, utility meters"),
+]
+
+
+def band_of(mhz):
+    """Name of the band a frequency (MHz) belongs to, or '' if unknown."""
+    try:
+        f = float(mhz)
+    except (TypeError, ValueError):
+        return ""
+    if f > 10000:                      # given in Hz
+        f /= 1e6
+    best = min(BANDS, key=lambda b: abs(b[1] - f))
+    return best[0] if abs(best[1] - f) <= (14 if best[0] == "915" else 6) else f"{f:.2f}"
+
+
 def _midnight(ts):
     t = datetime.fromtimestamp(ts)
     return datetime(t.year, t.month, t.day).timestamp()
@@ -96,12 +118,15 @@ class SensorStore:
                     wind_dir REAL, rain_mm REAL, pressure_hpa REAL, battery_ok INTEGER, rssi REAL);
                 CREATE INDEX IF NOT EXISTS idx_readings ON readings(key, ts);
             """)
+            cols = [r[1] for r in self._db.execute("PRAGMA table_info(sensors)")]
+            if "band" not in cols:                      # added in 1.5.0
+                self._db.execute("ALTER TABLE sensors ADD COLUMN band TEXT DEFAULT ''")
             self._db.execute("DELETE FROM readings WHERE ts < ?", (time.time() - KEEP_DAYS * 86400,))
             self._db.commit()
         return self._db
 
     # ---------- writing ----------
-    def add(self, d, ts=None):
+    def add(self, d, ts=None, band=""):
         """Store one rtl_433 message. Returns the sensor key."""
         ts = ts or time.time()
         key = sensor_key(d)
@@ -110,12 +135,13 @@ class SensorStore:
         batt = None if batt is None else int(bool(_num(batt)))
         with self._lock:
             db = self._conn()
-            db.execute("""INSERT INTO sensors(key, model, sid, channel, first_seen, last_seen, count, last_json)
-                          VALUES(?,?,?,?,?,?,1,?)
+            db.execute("""INSERT INTO sensors(key, model, sid, channel, first_seen, last_seen, count, last_json, band)
+                          VALUES(?,?,?,?,?,?,1,?,?)
                           ON CONFLICT(key) DO UPDATE SET last_seen=excluded.last_seen,
-                          count=count+1, last_json=excluded.last_json""",
+                          count=count+1, last_json=excluded.last_json,
+                          band=CASE WHEN excluded.band != '' THEN excluded.band ELSE band END""",
                        (key, str(d.get("model", "?")), str(d.get("id", "")), str(d.get("channel", "")),
-                        ts, ts, json.dumps(d)))
+                        ts, ts, json.dumps(d), band or ""))
             if ts - self._last.get(key, 0) >= DEDUP_SECONDS:
                 self._last[key] = ts
                 db.execute("INSERT INTO readings VALUES(?,?,?,?,?,?,?,?,?,?,?)",
@@ -123,11 +149,23 @@ class SensorStore:
             db.commit()
         return key
 
-    def add_many(self, rows):
+    def add_many(self, rows, band=""):
         """Bulk insert (used to fill demo history): rows = [(ts, rtl_433 dict)]."""
         for ts, d in rows:
             self._last.pop(sensor_key(d), None)
-            self.add(d, ts)
+            self.add(d, ts, band=band)
+
+    def forget_others(self):
+        """Delete every sensor that isn't starred, with its history. Returns how many."""
+        with self._lock:
+            db = self._conn()
+            keys = [r[0] for r in db.execute("SELECT key FROM sensors WHERE starred=0")]
+            for k in keys:
+                db.execute("DELETE FROM readings WHERE key=?", (k,))
+                db.execute("DELETE FROM sensors WHERE key=?", (k,))
+                self._last.pop(k, None)
+            db.commit()
+            return len(keys)
 
     def set_meta(self, key, name=None, starred=None):
         with self._lock:
@@ -159,9 +197,9 @@ class SensorStore:
         out = []
         with self._lock:
             db = self._conn()
-            sensors = db.execute("SELECT key, model, sid, channel, name, starred, first_seen, last_seen, count, last_json "
+            sensors = db.execute("SELECT key, model, sid, channel, name, starred, first_seen, last_seen, count, last_json, band "
                                  "FROM sensors ORDER BY starred DESC, last_seen DESC").fetchall()
-            for key, model, sid, ch, name, starred, first, last, count, raw in sensors:
+            for key, model, sid, ch, name, starred, first, last, count, raw, band in sensors:
                 rows = self._rows(key, now - 7 * 86400)
                 day = [r for r in rows if r["ts"] >= now - 86400]
                 today = [r for r in rows if r["ts"] >= _midnight(now)]
@@ -171,7 +209,7 @@ class SensorStore:
                         if latest[c] is None and r[c] is not None:
                             latest[c] = r[c]
                 s = {
-                    "key": key, "model": model, "id": sid, "channel": ch, "name": name or "",
+                    "key": key, "model": model, "id": sid, "channel": ch, "name": name or "", "band": band or "",
                     "starred": bool(starred), "first_seen": first, "last_seen": last, "count": count,
                     "latest": latest, "battery_ok": next((r["battery_ok"] for r in reversed(rows)
                                                           if r["battery_ok"] is not None), None),

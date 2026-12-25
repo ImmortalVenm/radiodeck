@@ -196,6 +196,49 @@ def test_same_alerts():
     assert m.parse_line("EAS: NNNN") is None
 
 
+def test_bands_and_forget():
+    import tempfile, time
+    from pathlib import Path
+    from radiodeck.sensorstore import SensorStore, band_of
+    assert band_of(433.92) == "433.92" and band_of(315.0) == "315" and band_of("914.9") == "915"
+    assert band_of(162.55) == "162.55" and band_of(None) == ""
+    st = SensorStore(Path(tempfile.mkdtemp()) / "b.db")
+    now = time.time()
+    st.add({"model": "Acurite-Tower", "id": 1, "channel": "A", "temperature_C": 9}, now, band="433.92")
+    st.add({"model": "Schrader", "id": "X1", "pressure_kPa": 230}, now, band="315")
+    st.add({"model": "Acurite-Tower", "id": 1, "channel": "A", "temperature_C": 9.5}, now + 60)   # band kept
+    st.set_meta("Acurite-Tower|1|A", starred=True)
+    bands = {s["key"]: s["band"] for s in st.summary()}
+    assert bands["Acurite-Tower|1|A"] == "433.92" and bands["Schrader|X1|"] == "315"
+    assert st.forget_others() == 1
+    assert [s["key"] for s in st.summary()] == ["Acurite-Tower|1|A"]
+
+
+def test_sensor_hopping_command():
+    import radiodeck.tools as t
+    from radiodeck.modes.sensors import SensorsMode
+    orig = t.find
+    t.find = lambda name: name
+    try:
+        m = SensorsMode(); m.device = 0
+        cmd = m.build_commands({"freq": "433.92 + 315 (hop)", "hop": 20, "ppm": 0, "gain": "auto"})[0]
+    finally:
+        t.find = orig
+    assert cmd.count("-f") == 2 and cmd[cmd.index("-H") + 1] == "20"
+    m.parse_line("Tuned to 315.000MHz.")
+    assert m.tuned == "315" and m.status()["bands"] == ["433.92", "315"]
+
+
+def test_dongle_names_and_errors():
+    from radiodeck.devices import parse_rtl_test
+    from radiodeck.modes.base import dongle_hint
+    d = parse_rtl_test("Found 1 device(s):\n  0:  ]\ufffd\u00ee\ufffdr, , SN: \n")
+    assert d[0]["name"] == "RTL-SDR (name unreadable)"
+    assert "WinUSB" in dongle_hint(["[rtl_433] usb_open error -3"])
+    assert "busy" in dongle_hint(["usb_claim_interface error -6"])
+    assert dongle_hint(["all good"]) == ""
+
+
 if __name__ == "__main__":
     n = 0
     for name, fn in list(globals().items()):

@@ -166,7 +166,16 @@ def settings():
 
 @app.get("/api/sensors")
 def sensors_summary():
-    return jsonify({"sensors": sensorstore.get(app.config["DEMO"]).summary(), "units": config.get("units")})
+    bands = [{"band": b, "mhz": f, "about": about} for b, f, about in sensorstore.BANDS]
+    return jsonify({"sensors": sensorstore.get(app.config["DEMO"]).summary(), "units": config.get("units"),
+                    "bands": bands, "status": MODES["sensors"].status()})
+
+
+@app.post("/api/sensors/forget_others")
+def sensors_forget_others():
+    """Delete every sensor that isn't starred (neighbours, passing cars...)."""
+    n = sensorstore.get(app.config["DEMO"]).forget_others()
+    return jsonify({"ok": True, "forgotten": n})
 
 
 @app.get("/api/sensors/history")
